@@ -76,6 +76,7 @@
   "fzf": {},
   "galculator": {},
   "gcc": {},
+  "gdb": {},
   "gifski": {},
   "git": {},
   "greetd": {},
@@ -147,6 +148,7 @@
   	"enabled": false
   },
   "linux-wallpaperengine-git": {},
+  "lldb": {},
   "make": {},
   "meson": {},
   "mpv": {},

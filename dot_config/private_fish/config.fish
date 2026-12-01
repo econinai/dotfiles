@@ -2,6 +2,8 @@ if status is-interactive
     # Commands to run in interactive sessions can go here
 end
 
+stty intr ^] -echoctl
+
 alias ls='eza -a --icons=always'
 alias ll='eza -al --icons=always'
 alias grep='grep --color=auto'
