@@ -1,8 +1,10 @@
 if status is-interactive
-    # Commands to run in interactive sessions can go here
+    if not set -q SSH_CONNECTION; and begin set -q DISPLAY; or set -q WAYLAND_DISPLAY; end
+        stty intr ^] -echoctl
+    else #tty or ssh
+        stty intr ^c
+    end
 end
-
-stty intr ^] -echoctl
 
 alias ls='eza -a --icons=always'
 alias ll='eza -al --icons=always'
