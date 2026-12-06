@@ -20,10 +20,10 @@ order = [ "default", "bottom" ]
     background_opacity = 1.0
     capsule = true
     capsule_opacity = 0.0
-	center = [ "group:g6", "group:g5", "group:g4", "group:g3", "group:g2", "group:g1" ]
+	center = [ "group:g6", "group:g5", "group:g3", "group:g2", "group:g1" ]
     enabled = true
     shadow = false
-    end = [ "clock" ]
+    end = [ "group:g4" ]
     layer = "overlay"
     margin_ends = 0
     padding = 30
@@ -82,8 +82,8 @@ order = [ "default", "bottom" ]
     border_width = 1.0
     enabled = true
     fill = "surface_container"
-    id = "g4"
-    members = [ "caffeine", "lid-suspender" ]
+    id = "g5"
+    members = [ "screen", "widget_3" ]
     opacity = 0.0
     padding = 6.0
 
@@ -93,8 +93,8 @@ order = [ "default", "bottom" ]
     border_width = 1.0
     enabled = true
     fill = "surface_container"
-    id = "g5"
-    members = [ "screen", "widget_3" ]
+    id = "g6"
+    members = [ "notifications", "clipboard", "bar", "caffeine_3" ]
     opacity = 0.0
     padding = 6.0
 
@@ -124,7 +124,7 @@ order = [ "default", "bottom" ]
     concave_edge_corners = true
     contact_shadow = false
     enabled = true
-    end = [ "tray", "group:g2", "group:g4", "keyboard_layout", "group:g3", "battery" ]
+    end = [ "tray", "group:g2", "group:g4", "group:g1", "group:g3", "battery" ]
     font_weight = 500
     hover_highlight = true
     layer = "top"
@@ -144,35 +144,66 @@ order = [ "default", "bottom" ]
     shadow = false
     show_on_workspace_switch = true
     smart_auto_hide = false
-    start = [ "clock", "weather", "media" ]
+    start = [ "group:g5", "weather", "media" ]
     thickness = 50
     widget_spacing = 6
 
         [bar.default.dead_zone]
 
-        [[bar.default.capsule_group]]
-        enabled = true
-        fill = "surface"
-        id = "g2"
-        members = [ "temp", "ram" ]
-        opacity = 0.0
-        padding = 6.0
-
-        [[bar.default.capsule_group]]
-        enabled = true
-        fill = "surface"
-        id = "g3"
-        members = [ "volume", "brightness" ]
-        opacity = 0.0
-        padding = 6.0
-
-        [[bar.default.capsule_group]]
-        enabled = true
-        fill = "surface"
-        id = "g4"
-        members = [ "network", "bluetooth" ]
-        opacity = 0.0
-        padding = 6.0
+     [[bar.default.capsule_group]]
+            accordion = false
+            accordion_direction = "end"
+            border_width = 1.0
+            enabled = true
+            fill = "surface"
+            id = "g2"
+            members = [ "temp", "ram" ]
+            opacity = 0.0
+            padding = 6.0
+        
+            [[bar.default.capsule_group]]
+            accordion = false
+            accordion_direction = "end"
+            border_width = 1.0
+            enabled = true
+            fill = "surface"
+            id = "g3"
+            members = [ "volume", "brightness" ]
+            opacity = 0.0
+            padding = 6.0
+        
+            [[bar.default.capsule_group]]
+            accordion = false
+            accordion_direction = "end"
+            border_width = 1.0
+            enabled = true
+            fill = "surface"
+            id = "g4"
+            members = [ "network", "bluetooth" ]
+            opacity = 0.0
+            padding = 6.0
+        
+            [[bar.default.capsule_group]]
+            accordion = false
+            accordion_direction = "end"
+            border_width = 1.0
+            enabled = true
+            fill = "surface"
+            id = "g1"
+            members = [ "widget_2" ]
+            opacity = 0.0
+            padding = 6.0
+        
+            [[bar.default.capsule_group]]
+            accordion = false
+            accordion_direction = "end"
+            border_width = 1.0
+            enabled = true
+            fill = "surface"
+            id = "g5"
+            members = [ "bar_5", "clock" ]
+            opacity = 0.0
+            padding = 6.0
 
 	[bar.default.dead_zone.actions]
     	middle = "panel-toggle launcher"
@@ -201,6 +232,7 @@ hidden_tabs = []
 show_shortcut_labels = true
 sidebar = "compact"
 sidebar_section = "compact"
+show_events_card = false
 width = 700
 
     [control_center.calendar]
@@ -214,7 +246,7 @@ type = "yocraft/custom-shortcut:shortcut"
 type = "yocraft/qrcode:shortcut"
 
 [[control_center.shortcuts]]
-type = "caffeine"
+type = "jonfriesen/caffeinate-plus:toggle"
 
 [[control_center.shortcuts]]
 type = "nightlight"
@@ -430,6 +462,9 @@ scale = 1.0
     volume_output = true
     wifi = true
 
+[plugin_settings."jonfriesen/caffeinate-plus"]
+presets_minutes = [ "5", "15", "30", "60", "90", "120" ]
+
 [plugin_settings."thaer99ob/default-apps"]
 manager_open_near_click = true
 manager_placement = "attached"
@@ -467,7 +502,6 @@ enabled = [
     "noctalia/translator",
     "nightwatch75/file-search",
     "whyoolw/dropwall",
-    "noctalia/timer",
     "alexander/screen-toolkit",
     "rylos/syncthing",
     "rylos/tailnet",
@@ -475,7 +509,10 @@ enabled = [
     "yuuto/arch-updater",
     "yocraft/custom-shortcut",
     "thaer99ob/default-apps",
-    "yocraft/qrcode"
+    "yocraft/qrcode",
+    "faminec/clock",
+    "jonfriesen/caffeinate-plus",
+    "omerfuyar/keyboard"
 ]
 
     [[plugins.source]]
@@ -834,13 +871,6 @@ type = "audio_visualizer"
 show_label = false
 type = "brightness"
 
-[widget.clock]
-format = "{:%H:%M %a, %b %d}"
-tooltip_format = "{:%H:%M:%S %a, %b %d}"
-type = "clock"
-
-    [widget.clock.actions]
-    right = "panel-toggle control-center calendar"
 
 [widget.cpu]
 stat = "cpu_usage"
@@ -945,15 +975,6 @@ type = "rylos/tailnet:bar"
 [widget.bar_4]
 type = "rylos/syncthing:bar"
 
-
-[widget.lid-suspender]
-glyph = "briefcase"
-tooltip = "Disables lid suspend"
-type = "custom_button"
-
-    [widget.lid-suspender.actions]
-    left = "exec if [[ $(cat ~/.cache/lid_guard) == \"1\" ]]; then notify-send \"Lid guard off\"; echo -n \"0\" > ~/.cache/lid_guard; else notify-send \"Lid guard on\"; echo -n \"1\" > ~/.cache/lid_guard; fi; hyprctl reload;"
-
 [widget.w_engine_widget_2]
 type = "tadomika_ari/w-engine:w-engine-widget"
 
@@ -972,10 +993,29 @@ type = "alexander/screen-toolkit:widget"
 type = "yuuto/arch-updater:widget"
 
 
-[widget.virt_kbd]
-glyph = "keyboard-hide"
-tooltip = "Virtual Keyboard"
-type = "custom_button"
+[widget.bar_5]
+font_scale = 1.12
+type = "faminec/clock:bar"
 
-    [widget.virt_kbd.actions]
-    left = "exec if pgrep -x wvkbd-mobintl || pgrep -x wvkbd; then killall wvkbd wvkbd-mobintl; else wvkbd-mobintl -L $(hyprctl monitors -j | jq '.[] | select(.focused == true) | .height / 2') -R 20 --alpha 128 --bg 00000000 --fg 000000 --fg-sp 000000 --fn \"DeJaVu $(hyprctl monitors -j | jq '.[] | select(.focused == true) | .height / 50')\"; fi"
+[widget.caffeine_2]
+type = "jonfriesen/caffeinate-plus:caffeine"
+
+[widget.caffeine_3]
+type = "jonfriesen/caffeinate-plus:caffeine"
+
+[widget.clock]
+format = "{:%a, %b %d}"
+tooltip_format = "{:%a, %b %d}"
+type = "clock"
+
+    [widget.clock.actions]
+    right = "panel-toggle control-center calendar"
+
+
+[widget.widget_2]
+type = "omerfuyar/keyboard:widget"
+
+
+[widget.bar_6]
+font_scale = 1.12
+type = "faminec/clock:bar"
