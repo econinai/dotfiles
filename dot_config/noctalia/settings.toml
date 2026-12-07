@@ -20,15 +20,15 @@ order = [ "default", "bottom" ]
     background_opacity = 1.0
     capsule = true
     capsule_opacity = 0.0
-	center = [ "group:g6", "group:g5", "group:g3", "group:g2", "group:g1" ]
+    center = [ "group:g6", "group:g5", "group:g4", "group:g3", "group:g2", "group:g1" ]
     enabled = true
     shadow = false
-    end = [ "group:g4" ]
     layer = "overlay"
     margin_ends = 0
     padding = 30
     position = "bottom"
     radius = 0
+    end = [ "group:g7" ]
     radius_top_left = 80
     radius_top_right = 80
     reserve_space = false
@@ -44,71 +44,92 @@ order = [ "default", "bottom" ]
         scroll_up = "workspace-switch prev"
 
     [[bar.bottom.capsule_group]]
-    accordion = false
-    accordion_direction = "end"
-    border_width = 1.0
-    enabled = true
-    fill = "surface_container"
-    id = "g1"
-    members = [ "bar_3", "bar_4" ]
-    opacity = 0.0
-    padding = 6.0
-
-    [[bar.bottom.capsule_group]]
-    accordion = false
-    accordion_direction = "end"
-    border_width = 1.0
-    enabled = true
-    fill = "surface_container"
-    id = "g2"
-    members = [ "widget", "launcher" ]
-    opacity = 0.0
-    padding = 6.0
-
-    [[bar.bottom.capsule_group]]
-    accordion = false
-    accordion_direction = "end"
-    border_width = 1.0
-    enabled = true
-    fill = "surface_container"
-    id = "g3"
-    members = [ "apperance", "theme_mode", "wallpaper", "w_engine_widget_2" ]
-    opacity = 0.0
-    padding = 6.0
-
-    [[bar.bottom.capsule_group]]
-    accordion = false
-    accordion_direction = "end"
-    border_width = 1.0
-    enabled = true
-    fill = "surface_container"
-    id = "g5"
-    members = [ "screen", "widget_3" ]
-    opacity = 0.0
-    padding = 6.0
-
-    [[bar.bottom.capsule_group]]
-    accordion = false
-    accordion_direction = "end"
-    border_width = 1.0
-    enabled = true
-    fill = "surface_container"
-    id = "g6"
-    members = [ "notifications", "clipboard", "bar", "caffeine_3" ]
-    opacity = 0.0
-    padding = 6.0
-
-    [[bar.bottom.capsule_group]]
-    accordion = false
-    accordion_direction = "end"
-    border_width = 1.0
-    enabled = true
-    fill = "surface_container"
-    id = "g6"
-    members = [ "notifications", "clipboard", "virt_kbd", "bar_2", "bar" ]
-    opacity = 0.0
-    padding = 6.0
-       	
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g1"
+        members = [ "bar_3", "bar_4" ]
+        opacity = 0.0
+        padding = 6.0
+    
+        [[bar.bottom.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g2"
+        members = [ "widget", "launcher" ]
+        opacity = 0.0
+        padding = 6.0
+    
+        [[bar.bottom.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g3"
+        members = [ "apperance", "theme_mode", "wallpaper", "w_engine_widget_2" ]
+        opacity = 0.0
+        padding = 6.0
+    
+        [[bar.bottom.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g5"
+        members = [ "screen", "widget_3" ]
+        opacity = 0.0
+        padding = 6.0
+    
+        [[bar.bottom.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g6"
+        members = [ "notifications", "clipboard", "bar" ]
+        opacity = 0.0
+        padding = 6.0
+    
+        [[bar.bottom.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g6"
+        members = [ "notifications", "clipboard", "bar" ]
+        opacity = 0.0
+        padding = 6.0
+    
+        [[bar.bottom.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g4"
+        members = [ "caffeine_3", "lid-suspender" ]
+        opacity = 0.0
+        padding = 6.0
+    
+        [[bar.bottom.capsule_group]]
+        accordion = false
+        accordion_direction = "end"
+        border_width = 1.0
+        enabled = true
+        fill = "surface_container"
+        id = "g7"
+        members = [ "bar_2", "clock" ]
+        opacity = 0.0
+        padding = 6.0
 
     [bar.default]
     auto_hide = false
@@ -232,7 +253,6 @@ hidden_tabs = []
 show_shortcut_labels = true
 sidebar = "compact"
 sidebar_section = "compact"
-show_events_card = false
 width = 700
 
     [control_center.calendar]
@@ -965,10 +985,6 @@ type = "weather"
 [widget.bar]
 type = "yuuto/calculator:bar"
 
-[widget.bar_2]
-show_idle_on_horizontal = false
-type = "noctalia/timer:bar"
-
 [widget.bar_3]
 type = "rylos/tailnet:bar"
 
@@ -1017,5 +1033,18 @@ type = "omerfuyar/keyboard:widget"
 
 
 [widget.bar_6]
+font_scale = 1.12
+type = "faminec/clock:bar"
+
+[widget.lid-suspender]
+glyph = "briefcase"
+tooltip = "Disables lid suspend"
+type = "custom_button"
+
+    [widget.lid-suspender.actions]
+    left = "exec if [[ $(cat ~/.cache/lid_guard) == \"1\" ]]; then notify-send \"Lid guard off\"; echo -n \"0\" > ~/.cache/lid_guard; else notify-send \"Lid guard on\"; echo -n \"1\" > ~/.cache/lid_guard; fi; hyprctl reload;"
+
+
+[widget.bar_2]
 font_scale = 1.12
 type = "faminec/clock:bar"

@@ -80,6 +80,11 @@ fi
 
 status "Creating suspend checker daemon for closed lid"
 sudo cp "{{ .chezmoi.sourceDir }}/.assets/logind.conf" "/etc/systemd/logind.conf"
+sudo cp "{{ .chezmoi.sourceDir }}/.assets/check-lid.service" "/etc/systemd/system/check-lid.service"
+sudo cp "{{ .chezmoi.sourceDir }}/.assets/check_lid_after_wakeup.sh" "/usr/local/bin/check_lid_after_wakeup.sh"
+sudo chmod +x /usr/local/bin/check_lid_after_wakeup.sh
+manage_service "-" "daemon-reload"
+manage_service "check-lid" "enable-now"
 
 ### grub settings
 status "Adding grub params to increase energy efficiency"
