@@ -26,6 +26,12 @@ sudo bash -c 'cat <<EOF > /etc/udev/rules.d/99-kbd-leds.rules
 SUBSYSTEM=="leds", KERNEL=="*kbd_backlight", ACTION=="add", RUN+="/bin/chmod -R a+w /sys%p"
 EOF'
 
+sudo bash -c 'cat <<EOF > /etc/sysctl.d/99-ttl.conf
+net.ipv4.ip_default_ttl=65
+EOF'
+
+sudo sysctl --system
+
 ### swap file
 
 status "Creating swap file 16GB"
