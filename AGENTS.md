@@ -34,6 +34,7 @@ prefixes**:
 
 | Path | Purpose |
 |------|---------|
+| `.chezmoiignore` | Lists repository-only files that must not be applied to the home directory (`AGENTS.md`, `TODO.md`, `SKILLS`, `log.txt`). Keep it up to date when adding new repo-only files. |
 | `.chezmoitemplates/` | Reusable Go template mixins included in scripts via `{{ template "..." . }}`: `statusbar.tmpl` (status line at the bottom of the terminal), `sudo.tmpl` (sudo check and keep-alive), `pkg_install.tmpl` (package installation functions), `service.tmpl` (the `manage_service` function), `grub.tmpl` (`grub_add_params`, `update_grub`). |
 | `.assets/` | Resources copied into the system by the scripts: `packages.json`, themes (cursor/icons/GRUB as tar.xz), configs for `auto-cpufreq`, `tlp`, `logind.conf`, `check-lid.service` + `check_lid_after_wakeup.sh`, `greetdconfig.toml`. |
 | `SKILLS/` | Reusable agent skills for Bash scripting and testing (each subdir has a `SKILL.md`): `bash-defensive-patterns`, `bash-linux`, `bash-pro`, `bash-scripting`, `bats-testing-patterns`. Consult the relevant skill when writing or reviewing shell scripts and tests in this repo. |
@@ -59,13 +60,14 @@ prefixes**:
    `nvidia.NVreg_PreserveVideoMemoryAllocations=1`.
 3. **`run_once_02-system-settings.sh.tmpl`** (once) — udev rules
    (USB-sync, autosuspend, keyboard LED backlight), sysctl
-   `ip_default_ttl=65`, a 16G swap file taking the filesystem into account
-   (`f2fs`/`btrfs`/`ext4`/`xfs`), a daemon checking for a closed lid after
-   suspend, power-saving GRUB parameters (`pcie_aspm`,
-   `nvme_core.default_ps_max_latency_us`).
+   `ip_default_ttl=65`, a swap file sized to RAM (capped at 16 GB, an
+   existing valid swap file is kept as is, free disk space is checked)
+   taking the filesystem into account (`f2fs`/`btrfs`/`ext4`/`xfs`), a
+   daemon checking for a closed lid after suspend, power-saving GRUB
+   parameters (`pcie_aspm`, `nvme_core.default_ps_max_latency_us`).
 4. **`run_onchange_03-packages-install.sh.tmpl`** (on change) — installs
    packages from `.assets/packages.json` via `pkg_install_json`; runs
-   `pre_install` hooks for the installed packages.
+   `post_install` hooks for the installed packages.
 5. **`run_onchange_04-themes-install.sh.tmpl`** (on change) — installs
    cursor/icon/GRUB themes from `.assets/themes/`, applies GTK themes via
    `gsettings`.
@@ -89,10 +91,12 @@ object with the following fields:
 
 - `enabled` (default `true`) — `false` excludes the package from installation
   (e.g. `kitty`, `libvirt`, `vscodium`, `auto-cpufreq`).
-- `pre_install` — an array of bash strings executed after the package is
+- `post_install` — an array of bash strings executed **after** the package is
   installed. The `$CHEZMOI_SOURCE_DIR` variable (the repository directory)
   and the `manage_service` function from `service.tmpl` are available. Hooks
-  run only if the package is actually installed (pacman or flatpak).
+  run only if the package is actually installed (pacman or flatpak). They
+  re-run whenever `packages.json` changes, so keep them idempotent; a failed
+  hook is logged but does not fail the whole run.
 
 ## Helper functions (from `.chezmoitemplates/`)
 
@@ -101,14 +105,18 @@ object with the following fields:
   `pkg_install_json` (uses the `PKG_NAMES`/`PKG_HOOKS` arrays).
   Currently only supports `PKG_MGR == "pacman"`.
 - **`manage_service <name> <action>`** — actions `enable`, `enable-now`,
-  `start`, `disable`, `disable-now`, `daemon-reload`; supports systemd,
-  OpenRC, runit, and SysVinit.
+  `start`, `restart`, `disable`, `disable-now`, `daemon-reload`; supports
+  systemd, OpenRC, runit, and SysVinit. On systemd a missing unit is
+  reported as a warning instead of a noisy failure; `daemon-reload` ignores
+  the name argument.
 - **`status "<text>"`**, `status_start`, `status_stop` — a status line in the
   last row of the terminal.
 - **`grub_add_params "<params>"`**, `update_grub` — idempotently adds
   parameters to `GRUB_CMDLINE_LINUX_DEFAULT` and regenerates the config.
-- `sudo.tmpl` — exits with an error when run as root (`EUID == 0`) and keeps
-  sudo active in the background.
+- `sudo.tmpl` — exits with an error when run as root (`EUID == 0`), asks for
+  the password once per chezmoi run, and starts a detached keep-alive
+  process (refreshes the sudo timestamp every 45 s, self-terminates after
+  one hour) so that later `run_*` scripts and hooks never re-prompt.
 
 ## Rules for agents
 
