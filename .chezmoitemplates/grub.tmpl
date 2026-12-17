@@ -13,7 +13,8 @@ grub_add_params() {
     current=$(grep -m1 '^GRUB_CMDLINE_LINUX_DEFAULT=' "$file" \
         | sed -E "s/^GRUB_CMDLINE_LINUX_DEFAULT=//; s/^[\"']//; s/[\"'][[:space:]]*$//")
 
-    local -a cur=($current) out=()
+    local -a cur out=()
+    read -ra cur <<<"$current"
     local p key w
     for p in $params; do
         key=${p%%=*}

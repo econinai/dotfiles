@@ -63,21 +63,34 @@ gsettings set org.gnome.desktop.interface cursor-size 18
 status "Installing grub theme"
 echo "Installing grub theme..."
 
-[[ -d /boot/grub/themes/grub-theme ]] && sudo rm -rf /boot/grub/themes/grub-theme
-sudo mkdir -p "/boot/grub/themes/grub-theme"
+# Fedora/openSUSE keep GRUB under /boot/grub2, most other distros under
+# /boot/grub.
+GRUB_DIR="/boot/grub"
+[[ -d /boot/grub2 ]] && GRUB_DIR="/boot/grub2"
 
-sudo tar --no-same-owner -xf "{{ .chezmoi.sourceDir }}/.assets/themes/grub/Particle-circle-window.tar.xz" -C "/boot/grub/themes/grub-theme"
+[[ -d "$GRUB_DIR/themes/grub-theme" ]] && sudo rm -rf "$GRUB_DIR/themes/grub-theme"
+sudo mkdir -p "$GRUB_DIR/themes/grub-theme"
+
+sudo tar --no-same-owner -xf "{{ .chezmoi.sourceDir }}/.assets/themes/grub/Particle-circle-window.tar.xz" -C "$GRUB_DIR/themes/grub-theme"
+
+# Set a variable in /etc/default/grub in place when the active line exists
+# (anchored to the start of the line, so commented-out defaults are never
+# touched), or append it otherwise. Idempotent on re-runs.
+set_grub_var() {
+    local key="$1" value="$2" file=/etc/default/grub
+    if sudo grep -q "^${key}=" "$file"; then
+        local esc=${value//&/\\&}
+        sudo sed -i "s|^${key}=.*|${key}=${esc}|" "$file"
+    else
+        echo "${key}=${value}" | sudo tee -a "$file" > /dev/null
+    fi
+}
 
 sudo cp -an /etc/default/grub /etc/default/grub.bak
 
-sudo grep "GRUB_THEME=" /etc/default/grub 2>&1 >/dev/null && sudo sed -i '/GRUB_THEME=/d' /etc/default/grub 
-echo "GRUB_THEME=\"/boot/grub/themes/grub-theme/theme.txt\"" | sudo tee -a /etc/default/grub
-
-sudo grep "GRUB_TIMEOUT=" /etc/default/grub 2>&1 >/dev/null && sudo sed -i '/GRUB_TIMEOUT=/d' /etc/default/grub 
-echo "GRUB_TIMEOUT=1" | sudo tee -a /etc/default/grub
-
-sudo grep "GRUB_GFXMODE=" /etc/default/grub 2>&1 >/dev/null && sudo sed -i '/GRUB_GFXMODE=/d' /etc/default/grub 
-echo "GRUB_GFXMODE=\"1920x1080x32,auto\"" | sudo tee -a /etc/default/grub
+set_grub_var GRUB_THEME "\"$GRUB_DIR/themes/grub-theme/theme.txt\""
+set_grub_var GRUB_TIMEOUT "1"
+set_grub_var GRUB_GFXMODE "\"1920x1080x32,auto\""
 
 update_grub
 
