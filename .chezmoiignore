@@ -1,5 +1,5 @@
 # Repository-only files that must never be applied to the home directory.
-/AGENTS.md
-/TODO.md
-/SKILLS
-/log.txt
+AGENTS.md
+TODO.md
+SKILLS
+log.txt
