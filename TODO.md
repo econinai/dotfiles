@@ -8,9 +8,25 @@ work.
 
 - [x] **Add `.chezmoiignore`** — done: created with `AGENTS.md`, `TODO.md`,
   `SKILLS`, `log.txt`; AGENTS.md now tells agents to keep it up to date.
-- [ ] **Real multi-distro support**: create a `00` (dependencies) script for
-  every supported distribution and add per-distro branches to the
-  `pkg_install` function (currently only `pacman` is implemented).
+- [x] **Real multi-distro support** — done: `pkg_install.tmpl` now has a
+  branch per supported manager — pacman (repos → AUR cascade), apt, dnf,
+  zypper, apk — each with an availability filter, an install step, and an
+  installed-check, all sharing the flatpak fallback and the final
+  "Not found at all" report. `PKG_MGR` detection no longer silently falls
+  back to `apk` on unknown systems (empty + explicit error). New helpers:
+  `filter_in_list`/`diff_words`, per-manager `filter_*` functions,
+  `pkg_is_installed` (manager-aware, used by `pkg_install_json` hooks).
+  `run_once_00` restructured into a `case "$PKG_MGR"` prep (pacman keeps
+  reflector/multilib/yay/xdg-menu; apt/dnf/zypper/apk get update/upgrade +
+  flatpak + flathub) and manager-aware kernel headers (apt:
+  `linux-headers-$(uname -r)`, dnf: `kernel-devel`, zypper:
+  `kernel-default-devel`, apk: `linux-headers`). Verified with stubbed
+  package managers: `tests/pkg-install/run-tests.sh` (29 checks, all pass);
+  shellcheck-clean. **Caveat:** non-pacman branches were only tested with
+  command stubs (this machine is Arch, no containers) — real-hardware
+  validation on Debian/Fedora/openSUSE/Alpine is still outstanding.
+  Follow-up: deeper per-distro prep (e.g. Debian keyrings, openSUSE
+  patterns) as specific distros get tested.
 - [x] **Per-distro package name overrides** — done: optional `name_overrides`
   object in `packages.json` maps a distro identifier to the distro-specific
   package name (`{"ubuntu": "..."}`), so JSON keys stay canonical.
@@ -110,9 +126,10 @@ work.
   `pacman -Sy archlinux-keyring` step after reflector and completed by the
   final `-Syu`). The keyring-only `-Sy` is kept deliberately (signature
   verification after a mirror change).
-- [ ] **No automated tests**: `bats` is available on the system but there is
-  no `tests/` directory — consider adding bats tests for the
-  templates/helpers (AGENTS.md already anticipates `bats tests/`).
+- [ ] **No automated tests**: partially done — `tests/pkg-install/run-tests.sh`
+  now covers all `pkg_install` manager branches with stubbed package-manager
+  commands (29 checks). Remaining: bats tests for the other
+  templates/helpers (`bats tests/` is anticipated by AGENTS.md).
 
 ## Verified — no action needed
 

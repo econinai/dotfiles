@@ -34,7 +34,7 @@ prefixes**:
 
 | Path | Purpose |
 |------|---------|
-| `.chezmoiignore` | Lists repository-only files that must not be applied to the home directory (`AGENTS.md`, `TODO.md`, `SKILLS`, `log.txt`). Keep it up to date when adding new repo-only files. |
+| `.chezmoiignore` | Lists repository-only files that must not be applied to the home directory (`AGENTS.md`, `TODO.md`, `SKILLS`, `tests`, `log.txt`). Keep it up to date when adding new repo-only files. |
 | `.chezmoitemplates/` | Reusable Go template mixins included in scripts via `{{ template "..." . }}`: `statusbar.tmpl` (status line at the bottom of the terminal), `sudo.tmpl` (sudo check and keep-alive), `pkg_install.tmpl` (package installation functions), `service.tmpl` (the `manage_service` function), `grub.tmpl` (`grub_add_params`, `update_grub`). |
 | `.assets/` | Resources copied into the system by the scripts: `packages.json`, themes (cursor/icons/GRUB as tar.xz), configs for `auto-cpufreq`, `tlp`, `logind.conf`, `check-lid.service` + `check_lid_after_wakeup.sh`, `greetdconfig.toml`. |
 | `SKILLS/` | Reusable agent skills for Bash scripting and testing (each subdir has a `SKILL.md`): `bash-defensive-patterns`, `bash-linux`, `bash-pro`, `bash-scripting`, `bats-testing-patterns`. Consult the relevant skill when writing or reviewing shell scripts and tests in this repo. |
@@ -45,14 +45,19 @@ prefixes**:
 | `dot_local/` | Per-user files under `~/.local/`: `bin/flatpak-grant-access` (grants Flatpak filesystem access to selected paths) and `share/kio/servicemenus/grant-flatpak-access.desktop.tmpl` (the Dolphin context-menu entry that calls it). |
 | `dot_git-prompt.sh` | Git prompt for bash. |
 | `run_once_NN-*.sh.tmpl`, `run_onchange_NN-*.sh.tmpl` | System scripts (see below). |
+| `tests/` | Repo-only test suites (never applied to `$HOME`). `tests/pkg-install/run-tests.sh` exercises all `pkg_install` manager branches with stubbed package-manager commands — run it after changing `.chezmoitemplates/pkg_install.tmpl`. |
 
 ## Apply scripts (numbered order)
 
 1. **`run_once_00-dependencies-install.sh.tmpl`** (once) — basic
-   pacman preparation: `Color`/`ILoveCandy`, reflector + timer, multilib,
-   installing the `yay` AUR helper (built from git), flatpak + flathub, xdg
-   menu, full system upgrade, kernel headers (`linux-headers`/`-lts`/`-zen`
-   depending on `uname -r`).
+   system preparation, branching on the detected package manager
+   (`case "$PKG_MGR"`): pacman gets `Color`/`ILoveCandy`, reflector +
+   timer, multilib, the `yay` AUR helper (built from git), flatpak +
+   flathub, xdg menu, and a full system upgrade; apt/dnf/zypper/apk get
+   package-list update, system upgrade, and flatpak + flathub setup.
+   Kernel headers follow the manager: pacman `linux-headers`/`-lts`/`-zen`
+   depending on `uname -r`, apt `linux-headers-$(uname -r)`, dnf
+   `kernel-devel`, zypper `kernel-default-devel`, apk `linux-headers`.
 2. **`run_once_01-video-drivers-install.sh.tmpl`** (once) — video drivers
    based on `lspci`: NVIDIA (old chips → the 580xx branch, new ones →
    `nvidia-open-dkms`), AMD, Intel, otherwise mesa; for NVIDIA — modules in
@@ -109,11 +114,16 @@ object with the following fields:
 
 ## Helper functions (from `.chezmoitemplates/`)
 
-- **`pkg_install <packages...>`** — installs packages with a cascade:
-  pacman → AUR (`yay`) → flatpak; the same for a list —
-  `pkg_install_json` (uses the `PKG_NAMES`/`PKG_HOOKS` arrays). Names are
-  resolved through `resolve_pkg_name` (see `name_overrides` above) before
-  installation. Currently only supports `PKG_MGR == "pacman"`.
+- **`pkg_install <packages...>`** — installs packages through the native
+  manager detected in `PKG_MGR`, then falls back to flatpak for whatever is
+  left. Per-manager branches: pacman (repos → AUR `yay` cascade), apt, dnf,
+  zypper, apk (single-backend each); an unsupported `PKG_MGR` is a hard
+  error. The same for a list — `pkg_install_json` (uses the
+  `PKG_NAMES`/`PKG_HOOKS` arrays). Names are resolved through
+  `resolve_pkg_name` (see `name_overrides` above) before installation.
+  Each branch filters names by availability, installs them, and re-checks
+  what actually landed (reporting `not installed ... by unknown errors`
+  for names the manager claims to have installed but did not).
 - **`resolve_pkg_name <canonical-name>`** / **`pkg_distro_ids`** — map a
   canonical package name to the distro-specific one (`name_overrides`);
   `pkg_distro_ids` prints the os-release `ID` followed by `ID_LIKE`.
@@ -155,6 +165,9 @@ object with the following fields:
   scripts, `bats-testing-patterns` for tests) before making changes.
 - After every edit to a `.sh` or `.sh.tmpl` file, run `shellcheck`
   and fix all warnings.
+- After every edit to `.chezmoitemplates/pkg_install.tmpl`, run
+  `tests/pkg-install/run-tests.sh` (stubbed package-manager tests for all
+  manager branches).
 - If tests are available (`bats tests/` or `./scripts/test-in-vm.sh`),
   run them before finishing the task.
 - Always track progress in the `TODO.md` file. After a context compaction,
