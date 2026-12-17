@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# flatpak-grant-access — grant Flatpak app(s) access to selected files/folders.
+#
+# Called from Dolphin's "Grant Flatpak Access" service menu with file:// URLs
+# (%U); plain local paths are accepted as well.
+#
+# Usage: flatpak-grant-access <file-or-url>...
+
+err() { printf 'flatpak-grant-access: %s\n' "$*" >&2; }
+
+if [[ $# -eq 0 ]]; then
+  err "usage: ${0##*/} <file-or-url>..."
+  exit 2
+fi
+
+if ! command -v flatpak >/dev/null 2>&1; then
+  err "flatpak is not installed"
+  exit 1
+fi
+
+# --- arguments -> absolute paths --------------------------------------------
+
+url_to_path() {
+  local u="$1"
+  if [[ $u == file://* ]]; then
+    u="${u#file://}"
+    # strip an optional authority (file://localhost/path -> /path)
+    [[ $u == /* ]] || u="/${u#*/}"
+    # percent-decode: %20 -> space, %D1%84 -> UTF-8 byte, ...
+    printf '%b' "${u//%/\\x}"
+  else
+    printf '%s' "$u"
+  fi
+}
+
+paths=()
+for arg in "$@"; do
+  p=$(url_to_path "$arg")
+  if [[ -e $p ]]; then
+    paths+=("$(realpath -- "$p" 2>/dev/null || readlink -f -- "$p" 2>/dev/null || printf '%s' "$p")")
+  else
+    err "skipping non-existent path: $p"
+  fi
+done
+
+if [[ ${#paths[@]} -eq 0 ]]; then
+  err "no valid paths to grant"
+  exit 1
+fi
+
+# --- collect installed apps --------------------------------------------------
+
+ids=()
+labels=()
+declare -A label_to_id
+while IFS=$'\t' read -r app_id app_name; do
+  [[ -n $app_id ]] || continue
+  if [[ -n $app_name && $app_name != "$app_id" ]]; then
+    label="$app_name ($app_id)"
+  else
+    label="$app_id"
+  fi
+  ids+=("$app_id")
+  labels+=("$label")
+  label_to_id["$label"]="$app_id"
+done < <(flatpak list --app --columns=application,name 2>/dev/null)
+
+if [[ ${#ids[@]} -eq 0 ]]; then
+  err "no Flatpak apps installed"
+  exit 1
+fi
+
+# --- pick target app(s) ------------------------------------------------------
+
+select_labels() {
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --list \
+      --title="Grant Flatpak Access" \
+      --text="Select the Flatpak app(s) to grant access to the selected file(s)/folder(s):" \
+      --column="Application" \
+      --width=650 --height=480 \
+      --multiple --separator=$'\n' \
+      "${labels[@]}"
+  elif command -v wofi >/dev/null 2>&1; then
+    printf '%s\n' "${labels[@]}" | wofi --dmenu --prompt="Grant Flatpak access: "
+  elif command -v rofi >/dev/null 2>&1; then
+    printf '%s\n' "${labels[@]}" | rofi -dmenu -p "Grant Flatpak access: "
+  elif command -v dmenu >/dev/null 2>&1; then
+    printf '%s\n' "${labels[@]}" | dmenu -p "Grant Flatpak access: "
+  else
+    # last resort: numbered menu on the terminal
+    local i
+    for i in "${!labels[@]}"; do
+      printf '%3d) %s\n' "$((i + 1))" "${labels[i]}" >&2
+    done
+    local reply num
+    while true; do
+      printf 'App number(s) to grant (comma/space separated, q to quit): ' >&2
+      IFS= read -r reply </dev/tty || return 1
+      [[ $reply == q* ]] && return 1
+      for num in ${reply//,/ }; do
+        [[ $num =~ ^[0-9]+$ ]] || continue
+        (( num >= 1 && num <= ${#labels[@]} )) && printf '%s\n' "${labels[$((num - 1))]}"
+      done
+    done
+  fi
+}
+
+selected_labels_raw=$(select_labels)
+
+selected_ids=()
+if [[ -n $selected_labels_raw ]]; then
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    app_id="${label_to_id[$line]:-}"
+    if [[ -n $app_id ]]; then
+      selected_ids+=("$app_id")
+    else
+      err "ignoring unknown selection: $line"
+    fi
+  done <<<"$selected_labels_raw"
+fi
+
+if [[ ${#selected_ids[@]} -eq 0 ]]; then
+  echo "No application selected."
+  exit 0
+fi
+
+# --- apply -------------------------------------------------------------------
+
+granted=0
+failed=0
+for app_id in "${selected_ids[@]}"; do
+  scope=()
+  # user-scope when the app is installed for the current user, otherwise
+  # system scope (flatpak override will ask for polkit authentication).
+  flatpak info --user "$app_id" >/dev/null 2>&1 && scope=(--user)
+  for path in "${paths[@]}"; do
+    if flatpak override "${scope[@]}" --filesystem="$path" "$app_id"; then
+      echo "Granted $app_id access to $path"
+      granted=$((granted + 1))
+    else
+      err "failed to grant $app_id access to $path"
+      failed=$((failed + 1))
+    fi
+  done
+done
+
+echo "Done: $granted grant(s), $failed failure(s). Restart the app(s) for changes to take effect."
+[[ $failed -eq 0 ]] || exit 1
