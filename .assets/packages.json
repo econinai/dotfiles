@@ -2,7 +2,7 @@
   "adw-gtk-theme": {},
   "amd-ucode": {},
   "ark": {
-  	"pre_install": [
+  	"post_install": [
   	  "xdg-mime default org.kde.ark.desktop application/zip",
   	  "xdg-mime default org.kde.ark.desktop application/x-tar",
   	  "xdg-mime default org.kde.ark.desktop application/x-7z-compressed",
@@ -14,7 +14,7 @@
   	]
   },
   "auto-cpufreq": {
-  	"pre_install": [
+  	"post_install": [
   	  "sudo cp $CHEZMOI_SOURCE_DIR/.assets/auto-cpufreq.conf /etc/auto-cpufreq.conf",
   	  "manage_service \"auto-cpufreq\" \"enable\""
   	],
@@ -23,12 +23,12 @@
   "base": {},
   "base-devel": {},
   "bash-completion": {
-  	"pre_install": [
+  	"post_install": [
   	  "sudo cp \"$CHEZMOI_SOURCE_DIR/dot_bashrc\" \"/root/.bashrc\""
   	]
   },
   "flatpak": {
-    "pre_install": [
+    "post_install": [
       "flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo",
       "",
       "for app in launcher photocraft pdfcraft vectorcraft wordcraft deckcraft gridcraft; do",
@@ -44,7 +44,7 @@
     ]
   },
   "fish": {
-  	"pre_install": [
+  	"post_install": [
   	  "chsh -s $(which fish)",
   	  "sudo chsh -s $(which fish)",
   	  "sudo cp $CHEZMOI_SOURCE_DIR/dot_config/private_fish/config.fish /etc/fish/config.fish"
@@ -62,7 +62,7 @@
   "ddcutil": {},
   "dnsmasq": {},
   "dolphin": {
-  	"pre_install": [
+  	"post_install": [
   	  "xdg-mime default org.kde.dolphin.desktop inode/directory"
   	]
   },
@@ -92,13 +92,13 @@
   "gtk-layer-shell": {},
   "gpu-screen-recorder": {},
   "ghostty": {
-  	"pre_install": [
+  	"post_install": [
   	  "xdg-mime default com.mitchellh.ghostty.desktop x-scheme-handler/terminal",
   	  "kwriteconfig6 --file kdeglobals --group General --key TerminalApplication ghostty"
   	]
   },
   "hyprland": {
-  	"pre_install": [
+  	"post_install": [
   	  "if ! pgrep -x \"Hyprland\" > /dev/null; then",
   	  "Hyprland &",
   	  "HYPR_PID=$!",
@@ -131,7 +131,7 @@
   "kdbusaddons5": {},
   "kio-admin": {},
   "kitty": {
-  	"pre_install": [
+  	"post_install": [
   	  "xdg-mime default kitty.desktop x-scheme-handler/terminal",
   	  "kwriteconfig6 --file kdeglobals --group General --key TerminalApplication kitty"
   	],
@@ -142,7 +142,7 @@
   "kvantum-qt5": {},
   "less": {},
   "libvirt": {
-  	"pre_install": [
+  	"post_install": [
   		"manage_service \"libvirtd\" \"enable\""
   	],
   	"enabled": false
@@ -160,7 +160,7 @@
   "networkmanager": {},
   "ninja": {},
   "noctalia-greeter": {
-  	"pre_install": [
+  	"post_install": [
   	  "sudo cp \"$CHEZMOI_SOURCE_DIR/.assets/greetdconfig.toml\" \"/etc/greetd/config.toml\"",
   	  "manage_service \"display-manager\" \"disable\" || true",
   	  "manage_service \"greetd\" \"enable\""
@@ -188,7 +188,7 @@
   "otf-opendyslexic-nerd": {},
   "otf-overpass-nerd": {},
   "pacman-contrib": {
-  	"pre_install": [
+  	"post_install": [
   	  "manage_service \"paccache.timer\" \"enable-now\""
   	]
   },
@@ -210,7 +210,7 @@
   "syncthing": {},
   "swappy": {},
   "tailscale": {
-    "pre_install": [
+    "post_install": [
       "curl -fsSL https://tailscale.com/install.sh | sh"
     ]
   },
@@ -218,7 +218,7 @@
   "tesseract-data-eng": {},
   "tex-gyre-fonts": {},
   "tlp": {
-  	"pre_install": [
+  	"post_install": [
   	  "manage_service \"tlp\" \"enable-now\"",
   	  "sudo cp \"$CHEZMOI_SOURCE_DIR/.assets/tlp.conf\" \"/etc/tlp.conf\""
   	]
@@ -293,14 +293,14 @@
   "unzip": {},
   "uwsm": {},
   "vmware-workstation": {
-    "pre_install": [
+    "post_install": [
       "manage_service \"vmware-networks-configuration\" \"enable\"",
       "manage_service \"vmware-networks\" \"enable-now\"",
       "manage_service \"vmware-usbarbitrator\" \"enable-now\""
     ]
   },
   "vscodium": {
-  	"pre_install": [
+  	"post_install": [
   	  "extensions=(",
   	  "\"continue.continue\"",
   	  "\"mhutchie.git-graph\"",
@@ -339,7 +339,7 @@
   "gnome-keyring": {},
   "seahorse": {},
   "app.zen_browser.zen": {
-  	"pre_install": [
+  	"post_install": [
       "awk '/^\\[Install/ {in_section=1; next} /^\\[/ {in_section=0} in_section && /^Default=/ {sub(/^Default=/, \"\"); print}' $HOME/.var/app/app.zen_browser.zen/.zen/profiles.ini | while read -r val; do",
   	  "mkdir -p \"$HOME/.var/app/app.zen_browser.zen/.zen/$val/chrome\"",
   	  "echo \"@import \\\"$HOME/.cache/noctalia/zen-browser/zen-userChrome.css\\\";\" > \"$HOME/.var/app/app.zen_browser.zen/.zen/$val/chrome/userChrome.css\"",

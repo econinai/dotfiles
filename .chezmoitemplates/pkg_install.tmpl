@@ -1,79 +1,100 @@
-for PKG_MGR in pacman apt dnf zypper apk; do command -v $PKG_MGR &>/dev/null && break; done
+for PKG_MGR in pacman apt dnf zypper apk; do
+  command -v "$PKG_MGR" >/dev/null 2>&1 && break
+done
 
+# Print the words that appear in exactly one of the two space-separated lists.
 diff_words() {
-    local list1=$(echo "$1" | tr ' ' '\n' | sort -u)
-    local list2=$(echo "$2" | tr ' ' '\n' | sort -u)
-    comm -3 <(echo "$list1") <(echo "$list2") | tr -d '\t' | tr '\n' ' ' | xargs
+  local list1 list2
+  list1=$(printf '%s\n' "$1" | tr ' ' '\n' | sort -u)
+  list2=$(printf '%s\n' "$2" | tr ' ' '\n' | sort -u)
+  comm -3 <(printf '%s\n' "$list1") <(printf '%s\n' "$list2") | tr -d '\t' | tr '\n' ' ' | xargs
 }
 
+# Packages from $1 that exist in the pacman sync databases.
+# One `pacman -Sl` query instead of one `pacman -Si` round-trip per package.
 filter_pacman() {
-  for p in $1; do
-    pacman -Si "$p" &>/dev/null && echo "$p"
+  local sync_pkgs p
+  sync_pkgs=$(pacman -Sl 2>/dev/null | awk '{print $2}')
+  local -a pkgs
+  read -ra pkgs <<<"$1"
+  for p in "${pkgs[@]}"; do
+    grep -qxF "$p" <<<"$sync_pkgs" && echo "$p"
   done | xargs
 }
 
+# Packages from $1 that exist in the AUR.
 filter_yay() {
-  for p in $1; do
-    yay -Si "$p" &>/dev/null && echo "$p"
+  local -a pkgs p
+  read -ra pkgs <<<"$1"
+  for p in "${pkgs[@]}"; do
+    yay -Si "$p" >/dev/null 2>&1 && echo "$p"
   done | xargs
 }
 
+# Packages from $1 that are already installed via pacman.
 filter_installed() {
-  for p in $1; do
-    pacman -Qq "$p" &>/dev/null && echo "$p"
+  local installed p
+  installed=$(pacman -Qq 2>/dev/null)
+  local -a pkgs
+  read -ra pkgs <<<"$1"
+  for p in "${pkgs[@]}"; do
+    grep -qxF "$p" <<<"$installed" && echo "$p"
   done | xargs
 }
 
 pkg_install() {
+  local notfound="$1"
+  local pacmanpkgs yaypkgs flatpakpkgs installed_apps notinstalledpkg
+  [[ -z $notfound ]] && return 0
+
   echo -e "\e[32mInstalling packages:\e[0m"
-  
+
   if [[ $PKG_MGR == "pacman" ]]; then
-    notfound="$1"
-    
     ### pacman
-    local pacmanpkgs=$(filter_pacman "$notfound")
-    echo -e "\e[32m\t::Installing via pacman: $pacmanpkgs\e[0m"
-    [[ -n $pacmanpkgs ]] && sudo pacman -S --needed --noconfirm $pacmanpkgs
-    notfound=$(diff_words "$notfound" "$pacmanpkgs")
-    
-    local installedpkgs=$(filter_installed "$pacmanpkgs")
-    local notinstalledpkg=$(diff_words "$pacmanpkgs" "$installedpkgs")
-    if [[ $notinstalledpkg != "" ]]; then
-      echo -e "\e[31m\t::Not installing via pacman by unknown errors: $notinstalledpkg\e[0m"
-    fi;
+    pacmanpkgs=$(filter_pacman "$notfound")
+    if [[ -n $pacmanpkgs ]]; then
+      echo -e "\e[32m\t::Installing via pacman: $pacmanpkgs\e[0m"
+      # Intentional word splitting: $pacmanpkgs is a list of package names.
+      # shellcheck disable=SC2086
+      sudo pacman -S --needed --noconfirm $pacmanpkgs
+      notinstalledpkg=$(diff_words "$pacmanpkgs" "$(filter_installed "$pacmanpkgs")")
+      [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via pacman by unknown errors: $notinstalledpkg\e[0m"
+      notfound=$(diff_words "$notfound" "$pacmanpkgs")
+    fi
 
     ### yay
-    if [[ $notfound != "" ]]; then
-      local yaypkgs=$(filter_yay "$notfound")
-      echo -e "\e[32m\t::Installing via AUR: $yaypkgs\e[0m"
-      [[ -n $yaypkgs ]] && yay -S --needed --noconfirm $yaypkgs
-      notfound=$(diff_words "$notfound" "$yaypkgs")
-      
-      local installedpkgs=$(filter_installed "$yaypkgs")
-      local notinstalledpkg=$(diff_words "$yaypkgs" "$installedpkgs")
-      if [[ $notinstalledpkg != "" ]]; then
-      	echo -e "\e[31m\t::Not installing via AUR by unknown errors: $notinstalledpkg\e[0m"xt
-      fi;
-    fi;
+    if [[ -n $notfound ]]; then
+      yaypkgs=$(filter_yay "$notfound")
+      if [[ -n $yaypkgs ]]; then
+        echo -e "\e[32m\t::Installing via AUR: $yaypkgs\e[0m"
+        # Intentional word splitting: $yaypkgs is a list of package names.
+        # shellcheck disable=SC2086
+        yay -S --needed --noconfirm $yaypkgs
+        notinstalledpkg=$(diff_words "$yaypkgs" "$(filter_installed "$yaypkgs")")
+        [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via AUR by unknown errors: $notinstalledpkg\e[0m"
+        notfound=$(diff_words "$notfound" "$yaypkgs")
+      fi
+    fi
 
     ### flatpak
-    if [[ $notfound != "" ]]; then
-      local flatpakpkgs=$(flatpak remote-ls flathub --app --columns=application 2>/dev/null | grep -Fxf <(printf '%s\n' $notfound) | xargs)
-      echo -e "\e[32m\t::Installing via flatpak: $flatpakpkgs\e[0m"
-      flatpak install flathub -y --or-update $flatpakpkgs
-      notfound=$(diff_words "$notfound" "$flatpakpkgs")
-      
-      local installedpkgs=$(flatpak list --app --columns=application | xargs)
-      local notinstalledpkg=""
-      for p in $flatpakpkgs; do
-        flatpak list --app --columns=application | grep -qxF "$p" || notinstalledpkg+="$p "
-      done
-    fi;
+    if [[ -n $notfound ]]; then
+      flatpakpkgs=$(flatpak remote-ls flathub --app --columns=application 2>/dev/null | grep -Fxf <(printf '%s\n' "$notfound" | tr ' ' '\n') | xargs)
+      if [[ -n $flatpakpkgs ]]; then
+        echo -e "\e[32m\t::Installing via flatpak: $flatpakpkgs\e[0m"
+        # Intentional word splitting: $flatpakpkgs is a list of app IDs.
+        # shellcheck disable=SC2086
+        flatpak install flathub -y --or-update $flatpakpkgs
+        installed_apps=$(flatpak list --app --columns=application 2>/dev/null)
+        notinstalledpkg=$(diff_words "$flatpakpkgs" "$installed_apps")
+        [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via flatpak by unknown errors: $notinstalledpkg\e[0m"
+        notfound=$(diff_words "$notfound" "$flatpakpkgs")
+      fi
+    fi
 
-    if [[ $notfound != "" ]]; then
+    if [[ -n $notfound ]]; then
       echo -e "\e[31m\t::Not found at all: $notfound\e[0m"
-    fi;
-  fi;
+    fi
+  fi
 }
 
 pkg_install_json() {
@@ -82,7 +103,7 @@ pkg_install_json() {
 
   pkg_install "${names[*]}"
 
-  echo -e "\e[32mRunning pre_install hooks:\e[0m"
+  echo -e "\e[32mRunning post_install hooks:\e[0m"
   local flatpaks name
   flatpaks=$(flatpak list --app --columns=application 2>/dev/null)
 
