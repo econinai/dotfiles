@@ -111,6 +111,15 @@ object with the following fields:
   `ID_LIKE` family, then the package manager name (e.g. `"pacman"`); when
   nothing matches, the canonical name is used. `run_onchange_03` exports the
   map as `PKG_NAME_OVERRIDES["<name>|<distro>"]`.
+- `github` (optional) — an `owner/repo` GitHub target. A package declaring it
+  skips the native-manager cascade and is installed straight from its GitHub
+  release via `eget --upgrade-only` into `~/.local/bin` (`EGET_BIN_DIR`).
+  `eget` itself is bootstrapped on demand by `ensure_eget`: AUR `eget-bin` on
+  pacman systems, a direct release download (curl + tar) elsewhere.
+- `install_method` (optional) — forces one install backend for the package:
+  `pacman`, `aur`, `flatpak` or `eget` (exactly that backend, no cascade, no
+  fallback). `aur` requires pacman + yay; `eget` requires a `github` field.
+  A `github` field without `install_method` implies `eget`.
 
 ## Helper functions (from `.chezmoitemplates/`)
 
@@ -127,6 +136,12 @@ object with the following fields:
 - **`resolve_pkg_name <canonical-name>`** / **`pkg_distro_ids`** — map a
   canonical package name to the distro-specific one (`name_overrides`);
   `pkg_distro_ids` prints the os-release `ID` followed by `ID_LIKE`.
+- **Declared-method dispatch** — packages declaring `install_method` or
+  `github` go through exactly their declared backend (`pkg_install_declared`,
+  `pkg_install_eget`); everything else goes through `pkg_install`'s cascade.
+  `ensure_eget` bootstraps eget on demand (AUR `eget-bin`, else a GitHub
+  release download). eget binaries count as installed for the post_install
+  hook check.
 - **`manage_service <name> <action>`** — actions `enable`, `enable-now`,
   `start`, `restart`, `disable`, `disable-now`, `daemon-reload`; supports
   systemd, OpenRC, runit, and SysVinit. On systemd a missing unit is

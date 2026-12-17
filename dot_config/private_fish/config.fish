@@ -13,6 +13,9 @@ alias cat='bat'
 
 set -gx SUDO_PROMPT "Password for %u user: "
 
+# Binaries installed via eget (see .chezmoitemplates/pkg_install.tmpl).
+fish_add_path $HOME/.local/bin
+
 set -g __fish_git_prompt_showdirtystate 1
 set -g __fish_git_prompt_showuntrackedfiles 1
 set -g __fish_git_prompt_showstashstate 1

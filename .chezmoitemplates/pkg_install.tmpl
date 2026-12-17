@@ -8,6 +8,17 @@ for mgr in pacman apt dnf zypper apk; do
   fi
 done
 
+# Directory where binaries installed via eget land (user-level, no sudo
+# needed). Overridable, e.g. from the test suite.
+EGET_BIN_DIR="$HOME/.local/bin"
+
+# Per-package install-method overrides and GitHub repositories from
+# packages.json (keys are canonical names), exported by run_onchange_03.
+# Declared here (empty) so the template is also safe in scripts that do not
+# provide them (run_once_*) and under `set -u`.
+declare -A PKG_INSTALL_METHOD=()
+declare -A PKG_GITHUB=()
+
 # Space-separated distro identifiers of the current system: the exact
 # os-release ID first, then the ID_LIKE families (e.g. "artix arch" on
 # Artix Linux). Empty when no os-release file is readable.
@@ -251,6 +262,112 @@ pkg_install_flatpak() {
   printf '%s' "$notfound"
 }
 
+# Prepend EGET_BIN_DIR to PATH unless it is already there (used after
+# installing a binary into it during the current run).
+eget_add_bin_dir_to_path() {
+  case ":$PATH:" in
+    *":$EGET_BIN_DIR:"*) return 0 ;;
+  esac
+  export PATH="$EGET_BIN_DIR:$PATH"
+}
+
+# Make sure the eget tool is available: use it from PATH when present;
+# otherwise install it from the AUR (eget-bin) on pacman systems, or
+# download its latest release binary straight from GitHub. Returns
+# non-zero when eget could not be obtained.
+ensure_eget() {
+  command -v eget >/dev/null 2>&1 && return 0
+
+  if [[ $PKG_MGR == pacman ]] && command -v yay >/dev/null 2>&1; then
+    echo -e "\e[32m\t::Bootstrapping eget via AUR (eget-bin)\e[0m" >&2
+    yay -S --needed --noconfirm eget-bin
+    command -v eget >/dev/null 2>&1 && return 0
+  fi
+
+  # Direct download fallback: works on any distro with curl + tar (the
+  # release binaries are hosted on GitHub, like everything eget installs).
+  if ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then
+    echo -e "\e[31m\t::Cannot bootstrap eget: need curl and tar (or install eget manually)\e[0m" >&2
+    return 1
+  fi
+
+  local platform arch tag tmp archivedir
+  case "$(uname -s)" in
+    Linux) platform="linux" ;;
+    *)
+      echo -e "\e[31m\t::Cannot bootstrap eget: unsupported OS '$(uname -s)'\e[0m" >&2
+      return 1
+      ;;
+  esac
+  case "$(uname -m)" in
+    x86_64) arch="amd64" ;;
+    aarch64 | arm64) arch="arm64" ;;
+    armv7l | armv6l | arm) arch="arm" ;;
+    i386 | i486 | i586 | i686) arch="386" ;;
+    *)
+      echo -e "\e[31m\t::Cannot bootstrap eget: unsupported architecture '$(uname -m)'\e[0m" >&2
+      return 1
+      ;;
+  esac
+
+  # The /releases/latest redirect ends in .../releases/tag/vX.Y.Z.
+  tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+    "https://github.com/zyedidia/eget/releases/latest" 2>/dev/null)
+  tag="${tag##*/}"
+  tag="${tag#v}"
+  if [[ -z $tag ]]; then
+    echo -e "\e[31m\t::Cannot determine the latest eget release\e[0m" >&2
+    return 1
+  fi
+
+  tmp=$(mktemp -d) || return 1
+  # shellcheck disable=SC2064  # expand now: clean up this tmpdir on any return
+  trap "rm -rf '$tmp'" RETURN
+  if ! curl -fsSL "https://github.com/zyedidia/eget/releases/download/v${tag}/eget-${tag}-${platform}_${arch}.tar.gz" \
+    -o "$tmp/eget.tar.gz"; then
+    echo -e "\e[31m\t::Failed to download eget $tag\e[0m" >&2
+    return 1
+  fi
+  if ! tar -xzf "$tmp/eget.tar.gz" -C "$tmp"; then
+    echo -e "\e[31m\t::Failed to extract eget $tag\e[0m" >&2
+    return 1
+  fi
+  mkdir -p "$EGET_BIN_DIR"
+  archivedir="$tmp/eget-${tag}-${platform}_${arch}"
+  if ! mv "$archivedir/eget" "$EGET_BIN_DIR/"; then
+    echo -e "\e[31m\t::Unexpected layout in the eget $tag archive\e[0m" >&2
+    return 1
+  fi
+  eget_add_bin_dir_to_path
+  command -v eget >/dev/null 2>&1
+}
+
+# Install a single package from its GitHub release via eget.
+# $1: package name (canonical, for messages), $2: "owner/repo" target.
+# Success is judged by eget's exit status; --upgrade-only makes repeated
+# runs no-ops while the installed binary is current.
+pkg_install_eget() {
+  local name="$1" repo="$2"
+  if [[ -z $repo ]]; then
+    echo -e "\e[31m\t::Package $name uses the eget install method but declares no 'github' repository\e[0m" >&2
+    return 1
+  fi
+  if [[ ! $repo == */* ]]; then
+    echo -e "\e[31m\t::Invalid GitHub target for $name: '$repo' (expected owner/repo)\e[0m" >&2
+    return 1
+  fi
+  if ! ensure_eget; then
+    echo -e "\e[31m\t::Cannot install $name via eget: eget is unavailable\e[0m" >&2
+    return 1
+  fi
+  mkdir -p "$EGET_BIN_DIR"
+  echo -e "\e[32m\t::Installing via eget: $name ($repo)\e[0m" >&2
+  if ! eget "$repo" --to "$EGET_BIN_DIR" --upgrade-only; then
+    echo -e "\e[31m\t::eget failed for $name ($repo)\e[0m" >&2
+    return 1
+  fi
+}
+
 pkg_install() {
   # Accepts one space-separated list or multiple words (joined by "$*").
   local notfound="$*"
@@ -290,23 +407,93 @@ pkg_install() {
   fi
 }
 
+# Install a single package whose install method is declared in packages.json
+# via the `install_method` / `github` fields — exactly that backend, no
+# cascade. Returns non-zero when the package could not be installed.
+pkg_install_declared() {
+  local name="$1" method="$2" repo="$3"
+  local resolved leftover
+  resolved=$(resolve_pkg_name "$name")
+  [[ $resolved != "$name" ]] && echo -e "\e[33m\t::Name override: $name -> $resolved\e[0m"
+
+  case "$method" in
+    pacman)
+      leftover=$(pkg_install_single_backend "$resolved" pacman filter_pacman filter_installed sudo pacman -S --needed --noconfirm)
+      ;;
+    aur)
+      if [[ $PKG_MGR != pacman ]] || ! command -v yay >/dev/null 2>&1; then
+        echo -e "\e[31m\t::Cannot install $name via AUR: pacman/yay not available on this system\e[0m" >&2
+        return 1
+      fi
+      leftover=$(pkg_install_single_backend "$resolved" aur filter_yay filter_installed yay -S --needed --noconfirm)
+      ;;
+    flatpak)
+      leftover=$(pkg_install_flatpak "$resolved")
+      ;;
+    eget)
+      pkg_install_eget "$name" "$repo" && return 0
+      return 1
+      ;;
+    *)
+      echo -e "\e[31m\t::Unknown install_method '$method' for $name (expected pacman, aur, flatpak or eget)\e[0m" >&2
+      return 1
+      ;;
+  esac
+
+  if [[ -n $leftover ]]; then
+    echo -e "\e[31m\t::Failed to install $name via $method\e[0m" >&2
+    return 1
+  fi
+}
+
 pkg_install_json() {
   local names=("${PKG_NAMES[@]}")
   [[ ${#names[@]} -eq 0 ]] && return 0
 
-  pkg_install "${names[*]}"
+  # Packages without a declared install method go through the regular
+  # cascade (native manager -> AUR/flatpak fallback); declared ones use
+  # exactly their declared backend.
+  declare -A PKG_DECLARED_OK=()
+  local -a batch=() declared=()
+  local name method repo
+  for name in "${names[@]}"; do
+    method="${PKG_INSTALL_METHOD[$name]:-}"
+    repo="${PKG_GITHUB[$name]:-}"
+    if [[ -z $method && -z $repo ]]; then
+      batch+=("$name")
+    else
+      if [[ -n $method && $method != eget && -n $repo ]]; then
+        echo -e "\e[33m\t::Ignoring GitHub repo for $name (install_method=$method)\e[0m"
+      fi
+      declared+=("$name")
+    fi
+  done
+
+  if [[ ${#batch[@]} -gt 0 ]]; then
+    pkg_install "${batch[*]}"
+  fi
+
+  for name in "${declared[@]}"; do
+    method="${PKG_INSTALL_METHOD[$name]:-}"
+    repo="${PKG_GITHUB[$name]:-}"
+    # A github repo without an explicit method implies the eget path.
+    [[ -z $method ]] && method="eget"
+    pkg_install_declared "$name" "$method" "$repo" && PKG_DECLARED_OK[$name]=1
+  done
 
   echo -e "\e[32mRunning post_install hooks:\e[0m"
-  local flatpaks name installed_name
+  local flatpaks installed_name
   flatpaks=$(flatpak list --app --columns=application 2>/dev/null)
 
   for name in "${names[@]}"; do
     [[ -n ${PKG_HOOKS[$name]:-} ]] || continue
 
     # Hooks are keyed by the canonical name; the installed package (if any)
-    # carries the distribution-specific one.
+    # carries the distribution-specific one. Packages installed through a
+    # declared method count as installed even when the native manager does
+    # not know about them (e.g. eget binaries).
     installed_name=$(resolve_pkg_name "$name")
-    if ! pkg_is_installed "$installed_name" && ! grep -qxF "$installed_name" <<<"$flatpaks"; then
+    if [[ -z ${PKG_DECLARED_OK[$name]:-} ]] && ! pkg_is_installed "$installed_name" && ! grep -qxF "$installed_name" <<<"$flatpaks"; then
       echo -e "\e[33m\t::Skip hook for $name (not installed)\e[0m"
       continue
     fi

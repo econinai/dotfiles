@@ -15,6 +15,7 @@ export CHEZMOI_SOURCE_DIR="{{ .chezmoi.sourceDir }}"
 declare -a PKG_NAMES=()
 declare -A PKG_HOOKS=()
 declare -A PKG_NAME_OVERRIDES=()
+# PKG_INSTALL_METHOD and PKG_GITHUB are declared (empty) by pkg_install.tmpl.
 {{- range $name, $cfg := (include ".assets/packages.json" | fromJson) }}
 {{- if or (not (hasKey $cfg "enabled")) $cfg.enabled }}
 PKG_NAMES+=({{ $name | quote }})
@@ -22,6 +23,12 @@ PKG_NAMES+=({{ $name | quote }})
 {{- range $distro, $override := $cfg.name_overrides }}
 PKG_NAME_OVERRIDES[{{ printf "%s|%s" $name $distro | quote }}]={{ $override | quote }}
 {{- end }}
+{{- end }}
+{{- if hasKey $cfg "install_method" }}
+PKG_INSTALL_METHOD[{{ $name | quote }}]={{ $cfg.install_method | quote }}
+{{- end }}
+{{- if hasKey $cfg "github" }}
+PKG_GITHUB[{{ $name | quote }}]={{ $cfg.github | quote }}
 {{- end }}
 {{- if hasKey $cfg "post_install" }}
 IFS= read -r -d '' _hook <<'__PKG_HOOK__' || true

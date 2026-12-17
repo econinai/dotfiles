@@ -57,12 +57,20 @@ work.
   loads at `PRIORITY_USER` (800) in both toolkits — above adw-gtk3's
   theme/libadwaita providers (200–600) — and every conflicting rule uses
   equal-or-higher specificity than the theme's.
-- [ ] **Add `eget` as a fourth install path** in `pkg_install`: install
-  binaries directly from GitHub repositories via `eget`; `eget` itself
-  should be installed from AUR (`https://aur.archlinux.org/eget-bin.git`).
-- [ ] **Install-method override in `packages.json`**: add a parameter that
-  forces a specific install backend — e.g. a package available via pacman can
-  be forced to install through AUR by setting this parameter.
+- [x] **Add `eget` as a fourth install path** — done: `packages.json` entries
+  may declare `"github": "owner/repo"`; such packages skip the native cascade
+  and are installed straight from the GitHub release via
+  `eget --upgrade-only` into `~/.local/bin` (`EGET_BIN_DIR`). `ensure_eget`
+  bootstraps the tool on demand: AUR `eget-bin` on pacman systems, a direct
+  release download (curl + tar) elsewhere. `~/.local/bin` is added to PATH in
+  `config.fish`/`dot_bashrc` so installed binaries are usable. Live smoke
+  test passed (real eget → real GitHub release); covered by the stubbed test
+  suite (eget stub + bootstrap fallback stubs).
+- [x] **Install-method override in `packages.json`** — done: optional
+  `install_method` (`pacman`/`aur`/`flatpak`/`eget`) installs a package
+  through exactly that backend (e.g. a repo package forced to AUR); `github`
+  without `install_method` implies `eget`. Unknown methods, `aur` without
+  pacman/yay and `eget` without `github` are reported as errors.
 - [x] **Dolphin service menu** — done: `dot_local/bin/flatpak-grant-access`
   takes `file://` URLs (percent-decoded) or plain paths, lets the user pick
   one or more installed Flatpak apps (zenity → wofi → rofi → dmenu →

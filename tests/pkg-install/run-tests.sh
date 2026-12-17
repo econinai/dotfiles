@@ -15,7 +15,9 @@ STUBS="$WORK/stubs"
 STATE="$WORK/state"
 FUNCS="$WORK/pkgfuncs.sh"
 mkdir -p "$STUBS" "$STATE"
-trap 'rm -rf "$WORK"' EXIT
+# Keep the workdir around when a check fails, for debugging; always clean on success.
+trap 'if [[ ${FAIL:-0} -gt 0 ]]; then echo "workdir kept for debugging: $WORK" >&2; else rm -rf "$WORK"; fi' EXIT
+export WORK
 
 PASS=0; FAIL=0
 
@@ -229,6 +231,90 @@ case "$cmd" in
     done ;;
 esac
 EOF
+  write_stub "$STUBS/common/eget" <<'EOF'
+#!/usr/bin/env bash
+STATE_DIR="$PKG_INSTALL_STUB_STATE"
+echo "eget $*" >> "$STATE_DIR/calls.log"
+target="" to=""
+args=("$@")
+i=0
+while [[ $i -lt ${#args[@]} ]]; do
+  a="${args[$i]}"
+  case "$a" in
+    --to) i=$((i + 1)); to="${args[$i]:-}" ;;
+    --to=*) to="${a#--to=}" ;;
+    -*) ;;
+    *) [[ -z $target ]] && target="$a" ;;
+  esac
+  i=$((i + 1))
+done
+[[ -n $target && -n $to ]] || exit 2
+# Targets listed in eget_fail_list simulate download/install failures.
+grep -qxF "$target" "$STATE_DIR/eget_fail_list" 2>/dev/null && exit 1
+mkdir -p "$to"
+# Simulate the installed binary: a file named after the repo's basename.
+: > "$to/${target##*/}"
+chmod +x "$to/${target##*/}"
+EOF
+  # Minimal forwarders to the host's real binaries for the eget bootstrap
+  # tests: those tests run with a PATH that excludes /usr/bin (the host may
+  # have a real eget there), so everything the stubs and ensure_eget need —
+  # including bash for the stub shebangs — is reached by absolute path.
+  local bin
+  for bin in tar uname mktemp mv mkdir chmod basename rm gzip; do
+    write_stub "$STUBS/bootbin/$bin" <<EOF
+#!/usr/bin/env bash
+exec $(command -v "$bin") "\$@"
+EOF
+  done
+  # The bash forwarder must not use an env-based shebang: `env bash` would
+  # resolve the forwarder itself through PATH and recurse forever.
+  write_stub "$STUBS/bootbin/bash" <<EOF
+#!/bin/sh
+exec $(command -v bash) "\$@"
+EOF
+  write_stub "$STUBS/egetdl/curl" <<'EOF'
+#!/usr/bin/env bash
+# Stub curl for the eget bootstrap fallback: serves a fake "latest release"
+# redirect (with -I) and a fake tarball (with -o) whose layout matches the
+# real release asset, so the test works on any architecture.
+STATE_DIR="$PKG_INSTALL_STUB_STATE"
+echo "curl $*" >> "$STATE_DIR/calls.log"
+flag_I=0 out=""
+args=("$@")
+i=0
+while [[ $i -lt ${#args[@]} ]]; do
+  a="${args[$i]}"
+  case "$a" in
+    -o) i=$((i + 1)); out="${args[$i]:-}" ;;
+    # The template passes combined short flags like -fsSLI.
+    -*) [[ $a == *I* ]] && flag_I=1 ;;
+  esac
+  i=$((i + 1))
+done
+if [[ $flag_I == 1 ]]; then
+  echo "https://github.com/zyedidia/eget/releases/tag/v9.9.9"
+  exit 0
+fi
+if [[ -n $out && $out != /dev/null ]]; then
+  # Build a fake tarball matching the requested asset file name
+  # (eget-<tag>-<platform>_<arch>.tar.gz), taken from the URL — the local
+  # -o path is just a download file — so the test works on any architecture.
+  url=""
+  for a in "${args[@]}"; do
+    [[ $a == *://* ]] && url="$a"
+  done
+  name="$(basename "$url")"
+  name="${name%.tar.gz}"
+  dir="$STATE_DIR/faketar"
+  mkdir -p "$dir/$name"
+  printf '#!/usr/bin/env bash\necho fake-eget-bootstrapped\n' > "$dir/$name/eget"
+  chmod +x "$dir/$name/eget"
+  tar -czf "$out" -C "$dir" "$name"
+  exit 0
+fi
+exit 1
+EOF
 }
 
 # --- test helpers ------------------------------------------------------------
@@ -244,6 +330,7 @@ reset_state() {
   : > "$STATE/installed"
   : > "$STATE/flatpak_installed"
   : > "$STATE/fail_list"
+  : > "$STATE/eget_fail_list"
   : > "$STATE/calls.log"
 }
 
@@ -258,6 +345,19 @@ run_case() { # $1: scenario dir, $2: forced PKG_MGR, $3: bash preamble, rest: pk
     $preamble
     pkg_install \"\$@\"
   " _ "$@" > "$WORK/case.out" 2> "$WORK/case.err"
+  echo $? > "$WORK/case.rc"
+}
+
+run_json_case() { # $1: scenario dir, $2: forced PKG_MGR, $3: bash preamble
+  local scen="$1" mgr="$2" preamble
+  scen="$1"; mgr="$2"; preamble="$3"
+  PKG_INSTALL_STUB_STATE="$STATE" PATH="$STUBS/common:$STUBS/$scen:$PATH" bash -c "
+    source '$FUNCS'
+    PKG_MGR='$mgr'
+    declare -A PKG_NAME_OVERRIDES=()
+    $preamble
+    pkg_install_json
+  " > "$WORK/case.out" 2> "$WORK/case.err"
   echo $? > "$WORK/case.rc"
 }
 
@@ -356,6 +456,139 @@ grep -q 'HOOK_CURL_OK' "$WORK/case.out"; check "hooks: curl hook ran (installed 
 grep -q 'HOOK_GHOST_OK' "$WORK/case.out"; check "hooks: ghostapp hook ran (flatpak)" $?
 grep -q 'Skip hook for missingpkg' "$WORK/case.out"; check "hooks: absent package hook skipped" $?
 ! grep -q 'HOOK_SHOULD_NOT_RUN' "$WORK/case.out"; check "hooks: skipped hook did not run" $?
+
+# 11. github field -> eget path (the fourth install path)
+reset_state
+# shellcheck disable=SC2016  # $WORK must stay literal for the inner shell
+run_json_case pacman pacman '
+  declare -a PKG_NAMES=(toolx curl)
+  EGET_BIN_DIR="$WORK/egetbin"
+  PKG_GITHUB[toolx]="owner/toolx"
+  PKG_HOOKS[toolx]="echo HOOK_TOOLX_OK"
+'
+grep -q 'eget owner/toolx --to' "$STATE/calls.log"; check "eget: called with the github repo" $?
+grep -q -- '--upgrade-only' "$STATE/calls.log"; check "eget: --upgrade-only passed" $?
+[[ -x "$WORK/egetbin/toolx" ]]; st=$?
+check "eget: binary placed in EGET_BIN_DIR" $st
+! grep -q 'pacman -S --needed --noconfirm toolx' "$STATE/calls.log"; check "eget: package skipped by pacman" $?
+grep -q 'pacman -S --needed --noconfirm curl' "$STATE/calls.log"; check "eget: batch package still via pacman" $?
+grep -q 'HOOK_TOOLX_OK' "$WORK/case.out"; check "eget: hook ran for eget-installed package" $?
+
+# 12. eget failure -> reported, hook skipped
+reset_state
+echo owner/toolx > "$STATE/eget_fail_list"
+# shellcheck disable=SC2016  # $WORK must stay literal for the inner shell
+run_json_case pacman pacman '
+  rm -rf "$WORK/egetbin"
+  declare -a PKG_NAMES=(toolx)
+  EGET_BIN_DIR="$WORK/egetbin"
+  PKG_GITHUB[toolx]="owner/toolx"
+  PKG_HOOKS[toolx]="echo HOOK_TOOLX_OK"
+'
+grep -q 'eget failed for toolx' "$WORK/case.err"; check "eget: failure reported" $?
+grep -q 'Skip hook for toolx' "$WORK/case.out"; check "eget: hook skipped after failure" $?
+! grep -q 'HOOK_TOOLX_OK' "$WORK/case.out"; check "eget: failed package hook did not run" $?
+[[ ! -e "$WORK/egetbin/toolx" ]]; st=$?
+check "eget: no binary placed on failure" $st
+
+# 13. install_method=aur forces AUR even when the package is in the repos
+reset_state
+echo bothpkg > "$STATE/repo_list"
+echo bothpkg > "$STATE/aur_list"
+run_json_case pacman pacman '
+  declare -a PKG_NAMES=(bothpkg)
+  PKG_INSTALL_METHOD[bothpkg]="aur"
+'
+grep -q 'yay -S --needed --noconfirm bothpkg' "$STATE/calls.log"; check "method: forced AUR install" $?
+! grep -q 'pacman -S --needed --noconfirm bothpkg' "$STATE/calls.log"; check "method: pacman skipped for forced AUR" $?
+
+# 14. install_method=pacman skips the AUR
+reset_state
+echo bothpkg > "$STATE/repo_list"
+echo bothpkg > "$STATE/aur_list"
+run_json_case pacman pacman '
+  declare -a PKG_NAMES=(bothpkg)
+  PKG_INSTALL_METHOD[bothpkg]="pacman"
+'
+grep -q 'pacman -S --needed --noconfirm bothpkg' "$STATE/calls.log"; check "method: forced pacman install" $?
+! grep -q 'yay ' "$STATE/calls.log"; check "method: AUR skipped for forced pacman" $?
+
+# 15. install_method=flatpak skips the native manager
+reset_state
+echo flatpkg > "$STATE/flatpak_list"
+run_json_case pacman pacman '
+  declare -a PKG_NAMES=(flatpkg)
+  PKG_INSTALL_METHOD[flatpkg]="flatpak"
+'
+grep -q 'flatpak install flathub -y --or-update flatpkg' "$STATE/calls.log"; check "method: forced flatpak install" $?
+! grep -q 'pacman -S --needed --noconfirm flatpkg' "$STATE/calls.log"; check "method: native manager skipped for forced flatpak" $?
+
+# 16. unknown install_method -> error, hook skipped
+reset_state
+run_json_case pacman pacman '
+  declare -a PKG_NAMES=(badpkg)
+  PKG_INSTALL_METHOD[badpkg]="snap"
+  PKG_HOOKS[badpkg]="echo HOOK_BAD_OK"
+'
+grep -q "Unknown install_method 'snap'" "$WORK/case.err"; check "method: unknown method reported" $?
+grep -q 'Skip hook for badpkg' "$WORK/case.out"; check "method: hook skipped for unknown method" $?
+! grep -q 'HOOK_BAD_OK' "$WORK/case.out"; check "method: unknown-method hook did not run" $?
+
+# 17. install_method=eget without a github repo -> error
+reset_state
+run_json_case pacman pacman '
+  declare -a PKG_NAMES=(norepo)
+  PKG_INSTALL_METHOD[norepo]="eget"
+'
+grep -q "declares no 'github' repository" "$WORK/case.err"; check "eget: missing github repo reported" $?
+! grep -q 'eget ' "$STATE/calls.log"; check "eget: not called without a repo" $?
+
+# 18. github repo + non-eget install_method -> repo ignored with a notice
+reset_state
+echo mixedpkg > "$STATE/repo_list"
+run_json_case pacman pacman '
+  declare -a PKG_NAMES=(mixedpkg)
+  PKG_INSTALL_METHOD[mixedpkg]="pacman"
+  PKG_GITHUB[mixedpkg]="owner/mixed"
+'
+grep -q 'Ignoring GitHub repo for mixedpkg' "$WORK/case.out"; check "method: github repo ignored with a notice" $?
+grep -q 'pacman -S --needed --noconfirm mixedpkg' "$STATE/calls.log"; check "method: pacman still used" $?
+! grep -q 'eget ' "$STATE/calls.log"; check "method: eget not called" $?
+
+# 19. ensure_eget on pacman: tries the AUR (eget-bin) first; without curl/tar
+#     it must degrade gracefully instead of failing noisily.
+reset_state
+PKG_INSTALL_STUB_STATE="$STATE" PATH="$STUBS/pacman:$STUBS/bootbin" bash -c "
+  source '$FUNCS'
+  PKG_MGR=pacman
+  ensure_eget
+" > "$WORK/case.out" 2> "$WORK/case.err"
+echo $? > "$WORK/case.rc"
+grep -q 'yay -S --needed --noconfirm eget-bin' "$STATE/calls.log"; check "bootstrap: AUR eget-bin tried on pacman" $?
+grep -q 'Cannot bootstrap eget: need curl and tar' "$WORK/case.err"; check "bootstrap: graceful error without curl/tar" $?
+[[ $(cat "$WORK/case.rc") -eq 1 ]]; st=$?
+check "bootstrap: rc=1 when eget unavailable" $st
+
+# 20. ensure_eget fallback: download the release tarball with curl + tar
+#     (non-pacman system; PATH has only the bootbin forwarders + stub curl).
+reset_state
+rm -rf "$WORK/egetbin2"
+PKG_INSTALL_STUB_STATE="$STATE" PATH="$STUBS/bootbin:$STUBS/egetdl" bash -c "
+  source '$FUNCS'
+  PKG_MGR=apt
+  EGET_BIN_DIR='$WORK/egetbin2'
+  ensure_eget
+" > "$WORK/case.out" 2> "$WORK/case.err"
+echo $? > "$WORK/case.rc"
+[[ $(cat "$WORK/case.rc") -eq 0 ]]; st=$?
+check "bootstrap: fallback rc=0" $st
+[[ -x "$WORK/egetbin2/eget" ]]; st=$?
+check "bootstrap: eget binary installed" $st
+[[ $("$WORK/egetbin2/eget") == "fake-eget-bootstrapped" ]]; st=$?
+check "bootstrap: installed binary runs" $st
+grep -q 'releases/latest' "$STATE/calls.log"; check "bootstrap: latest release queried" $?
+grep -q 'eget-.*\.tar\.gz' "$STATE/calls.log"; check "bootstrap: release tarball downloaded" $?
+! grep -q 'Bootstrapping eget via AUR' "$WORK/case.err"; check "bootstrap: no AUR attempt on non-pacman" $?
 
 echo
 echo "PASS=$PASS FAIL=$FAIL"

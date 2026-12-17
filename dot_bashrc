@@ -22,6 +22,12 @@ fi
 
 export SUDO_PROMPT="Password for %u user: "
 
+# Binaries installed via eget (see .chezmoitemplates/pkg_install.tmpl).
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+
 source ~/.git-prompt.sh
 
 export GIT_PS1_SHOWDIRTYSTATE=1
