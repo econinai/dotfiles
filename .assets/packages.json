@@ -1,5 +1,10 @@
 {
-  "adw-gtk-theme": {},
+  "adw-gtk-theme": {
+	"name_overrides": {
+		"fedora": "adw-gtk3-theme",
+		"alpine": "adw-gtk3"
+	}
+  },
   "amd-ucode": {},
   "ark": {
   	"post_install": [
@@ -53,7 +58,14 @@
   "bat": {},
   "bc": {},
   "bluez": {},
-  "bluez-utils": {},
+  "bluez-utils": {
+	"name_overrides": {
+		"debian": "bluez",
+		"fedora": "bluez",
+		"opensuse": "bluez",
+		"alpine": "bluez"
+	}
+  },
   "bridge-utils": {},
   "brightnessctl": {},
   "cliphist": {},
@@ -72,7 +84,11 @@
   "eza": {},
   "f2fs-tools": {},
   "ffmpeg": {},
-  "fuse2": {},
+  "fuse2": {
+	"name_overrides": {
+		"opensuse": "libfuse2"
+	}
+  },
   "fzf": {},
   "galculator": {},
   "gcc": {},
@@ -82,7 +98,13 @@
   "greetd": {},
   "grim": {},
   "grimblast-git": {},
-  "grub": {},
+  "grub": {
+	"name_overrides": {
+		"debian": "grub2",
+		"fedora": "grub2-tools",
+		"opensuse": "grub2"
+	}
+  },
   "gst-libav": {},
   "gst-plugins-bad": {},
   "gst-plugins-base": {},
@@ -124,11 +146,21 @@
   "hyprutils": {},
   "i2c-tools": {},
   "ibus": {},
-  "imagemagick": {},
+  "imagemagick": {
+	"name_overrides": {
+		"fedora": "ImageMagick",
+		"opensuse": "ImageMagick"
+	}
+  },
   "iwd": {},
   "jq": {},
   "just": {},
-  "kdbusaddons5": {},
+  "kdbusaddons5": {
+	"name_overrides": {
+		"debian": "libkf5dbusaddons5",
+		"fedora": "kf5-kdbusaddons"
+	}
+  },
   "kio-admin": {},
   "kitty": {
   	"post_install": [
@@ -137,9 +169,21 @@
   	],
   	"enabled": false
   },
-  "kservice5": {},
-  "kvantum": {},
-  "kvantum-qt5": {},
+  "kservice5": {
+	"name_overrides": {
+		"fedora": "kf5-kservice"
+	}
+  },
+  "kvantum": {
+	"name_overrides": {
+		"debian": "qt6-style-kvantum"
+	}
+  },
+  "kvantum-qt5": {
+	"name_overrides": {
+		"debian": "qt5-style-kvantum"
+	}
+  },
   "less": {},
   "libvirt": {
   	"post_install": [
@@ -152,13 +196,29 @@
   "make": {},
   "meson": {},
   "mpv": {},
-  "micro": {},
+  "micro": {
+	"name_overrides": {
+		"opensuse": "micro-editor"
+	}
+  },
   "mission-center": {},
   "mousepad": {},
   "nerd-fonts-sf-mono-ligatures": {},
   "net-tools": {},
-  "networkmanager": {},
-  "ninja": {},
+  "networkmanager": {
+	"name_overrides": {
+		"debian": "network-manager",
+		"fedora": "NetworkManager",
+		"opensuse": "NetworkManager"
+	}
+  },
+  "ninja": {
+	"name_overrides": {
+		"debian": "ninja-build",
+		"fedora": "ninja-build",
+		"alpine": "ninja-build"
+	}
+  },
   "noctalia-greeter": {
   	"post_install": [
   	  "sudo cp \"$CHEZMOI_SOURCE_DIR/.assets/greetdconfig.toml\" \"/etc/greetd/config.toml\"",
@@ -167,26 +227,87 @@
   	]
   },
   "noctalia": {},
-  "noto-fonts": {},
-  "noto-fonts-cjk": {},
-  "noto-fonts-emoji": {},
-  "noto-fonts-extra": {},
+  "noto-fonts": {
+	"name_overrides": {
+		"debian": "fonts-noto",
+		"fedora": "google-noto-sans-fonts",
+		"opensuse": "google-noto-fonts",
+		"alpine": "font-noto"
+	}
+  },
+  "noto-fonts-cjk": {
+	"name_overrides": {
+		"debian": "fonts-noto-cjk",
+		"fedora": "google-noto-sans-cjk-fonts",
+		"opensuse": "google-noto-sans-cjk-fonts",
+		"alpine": "font-noto-cjk"
+	}
+  },
+  "noto-fonts-emoji": {
+	"name_overrides": {
+		"debian": "fonts-noto-color-emoji",
+		"fedora": "google-noto-color-emoji-fonts",
+		"opensuse": "google-noto-coloremoji-fonts",
+		"alpine": "font-noto-emoji"
+	}
+  },
+  "noto-fonts-extra": {
+	"name_overrides": {
+		"debian": "fonts-noto-extra"
+	}
+  },
   "ntfs-3g": {},
-  "otf-atkinsonhyperlegiblemono-nerd": {},
+  "otf-atkinsonhyperlegiblemono-nerd": {
+	"name_overrides": {
+		"alpine": "font-atkinson-mono-nerd"
+	}
+  },
   "otf-aurulent-nerd": {},
   "otf-codenewroman-nerd": {},
   "otf-comicshanns-nerd": {},
   "otf-commit-mono-nerd": {},
-  "otf-droid-nerd": {},
-  "otf-firamono-nerd": {},
-  "otf-font-awesome": {},
+  "otf-droid-nerd": {
+	"name_overrides": {
+		"alpine": "font-droid-sans-mono-nerd"
+	}
+  },
+  "otf-firamono-nerd": {
+	"name_overrides": {
+		"alpine": "font-fira-mono-nerd"
+	}
+  },
+  "otf-font-awesome": {
+	"name_overrides": {
+		"debian": "fonts-font-awesome",
+		"fedora": "fontawesome-fonts-all",
+		"opensuse": "fontawesome-fonts",
+		"alpine": "font-awesome"
+	}
+  },
   "otf-geist-mono-nerd": {},
-  "otf-hasklig-nerd": {},
-  "otf-hermit-nerd": {},
-  "otf-libertinus": {},
+  "otf-hasklig-nerd": {
+	"name_overrides": {
+		"alpine": "font-hasklig-nerd"
+	}
+  },
+  "otf-hermit-nerd": {
+	"name_overrides": {
+		"alpine": "font-hermit-nerd"
+	}
+  },
+  "otf-libertinus": {
+	"name_overrides": {
+		"fedora": "alerque-libertinus-fonts",
+		"opensuse": "libertinus-fonts"
+	}
+  },
   "otf-monaspace-nerd": {},
   "otf-opendyslexic-nerd": {},
-  "otf-overpass-nerd": {},
+  "otf-overpass-nerd": {
+	"name_overrides": {
+		"alpine": "font-overpass-nerd"
+	}
+  },
   "pacman-contrib": {
   	"post_install": [
   	  "manage_service \"paccache.timer\" \"enable-now\""
@@ -194,19 +315,57 @@
   },
   "pavucontrol": {},
   "pipewire-alsa": {},
-  "pipewire-pulse": {},
+  "pipewire-pulse": {
+	"name_overrides": {
+		"fedora": "pipewire-pulseaudio",
+		"opensuse": "pipewire-pulseaudio"
+	}
+  },
   "pkgconf": {},
-  "python": {},
-  "python-gobject": {},
+  "python": {
+	"name_overrides": {
+		"debian": "python3",
+		"fedora": "python3",
+		"alpine": "python3"
+	}
+  },
+  "python-gobject": {
+	"name_overrides": {
+		"debian": "python3-gi",
+		"fedora": "python3-gobject",
+		"alpine": "py3-gobject3"
+	}
+  },
   "qt5ct": {},
-  "qt5-wayland": {},
+  "qt5-wayland": {
+	"name_overrides": {
+		"debian": "qtwayland5",
+		"fedora": "qt5-qtwayland",
+		"opensuse": "libqt5-qtwayland",
+		"alpine": "qt5-qtwayland"
+	}
+  },
   "qt6ct": {},
-  "qt6-wayland": {},
+  "qt6-wayland": {
+	"name_overrides": {
+		"fedora": "qt6-qtwayland",
+		"alpine": "qt6-qtwayland"
+	}
+  },
   "rnnoise": {},
   "slurp": {},
   "snixembed": {},
-  "sof-firmware": {},
-  "steam": {},
+  "sof-firmware": {
+	"name_overrides": {
+		"debian": "firmware-sof-signed",
+		"fedora": "alsa-sof-firmware"
+	}
+  },
+  "steam": {
+	"name_overrides": {
+		"debian": "steam-installer"
+	}
+  },
   "syncthing": {},
   "swappy": {},
   "tailscale": {
@@ -214,9 +373,25 @@
       "curl -fsSL https://tailscale.com/install.sh | sh"
     ]
   },
-  "tesseract": {},
-  "tesseract-data-eng": {},
-  "tex-gyre-fonts": {},
+  "tesseract": {
+	"name_overrides": {
+		"debian": "tesseract-ocr",
+		"alpine": "tesseract-ocr"
+	}
+  },
+  "tesseract-data-eng": {
+	"name_overrides": {
+		"debian": "tesseract-ocr-eng",
+		"fedora": "tesseract-langpack-eng",
+		"opensuse": "tesseract-ocr-traineddata-eng",
+		"alpine": "tesseract-ocr-data-eng"
+	}
+  },
+  "tex-gyre-fonts": {
+	"name_overrides": {
+		"debian": "fonts-texgyre"
+	}
+  },
   "tlp": {
   	"post_install": [
   	  "manage_service \"tlp\" \"enable-now\"",
@@ -226,68 +401,200 @@
   "translate-shell": {},
   "ttf-0xproto-nerd": {},
   "ttf-3270-nerd": {},
-  "ttf-adwaitamono-nerd": {},
+  "ttf-adwaitamono-nerd": {
+	"name_overrides": {
+		"alpine": "font-adwaita-mono-nerd"
+	}
+  },
   "ttf-agave-nerd": {},
-  "ttf-anonymouspro-nerd": {},
+  "ttf-anonymouspro-nerd": {
+	"name_overrides": {
+		"alpine": "font-anonymous-pro-nerd"
+	}
+  },
   "ttf-apple-emoji": {},
-  "ttf-arimo-nerd": {},
+  "ttf-arimo-nerd": {
+	"name_overrides": {
+		"alpine": "font-arimo-nerd"
+	}
+  },
   "ttf-bigblueterminal-nerd": {},
-  "ttf-bitstream-vera": {},
-  "ttf-bitstream-vera-mono-nerd": {},
+  "ttf-bitstream-vera": {
+	"name_overrides": {
+		"fedora": "bitstream-vera-fonts-all",
+		"opensuse": "bitstream-vera-fonts"
+	}
+  },
+  "ttf-bitstream-vera-mono-nerd": {
+	"name_overrides": {
+		"alpine": "font-bitstrom-wera-sans-mono-nerd"
+	}
+  },
   "ttf-cascadia-mono-nerd": {},
   "ttf-cousine-nerd": {},
   "ttf-d2coding-nerd": {},
   "ttf-daddytime-mono-nerd": {},
-  "ttf-dejavu": {},
-  "ttf-dejavu-nerd": {},
+  "ttf-dejavu": {
+	"name_overrides": {
+		"debian": "fonts-dejavu",
+		"fedora": "dejavu-sans-fonts",
+		"opensuse": "dejavu-fonts",
+		"alpine": "font-dejavu"
+	}
+  },
+  "ttf-dejavu-nerd": {
+	"name_overrides": {
+		"alpine": "font-dejavu-sans-mono-nerd"
+	}
+  },
   "ttf-envycoder-nerd": {},
   "ttf-fantasque-nerd": {},
   "ttf-fira-code": {},
-  "ttf-firacode-nerd": {},
+  "ttf-firacode-nerd": {
+	"name_overrides": {
+		"alpine": "font-fira-code-nerd"
+	}
+  },
   "ttf-gohu-nerd": {},
-  "ttf-go-nerd": {},
+  "ttf-go-nerd": {
+	"name_overrides": {
+		"alpine": "font-go-mono-nerd"
+	}
+  },
   "ttf-google-fonts-git": {},
-  "ttf-hack": {},
-  "ttf-hack-nerd": {},
+  "ttf-hack": {
+	"name_overrides": {
+		"debian": "fonts-hack",
+		"fedora": "source-foundry-hack-fonts",
+		"opensuse": "hack-fonts",
+		"alpine": "font-hack"
+	}
+  },
+  "ttf-hack-nerd": {
+	"name_overrides": {
+		"alpine": "font-hack-nerd"
+	}
+  },
   "ttf-heavydata-nerd": {},
-  "ttf-iawriter-nerd": {},
-  "ttf-ibmplex-mono-nerd": {},
+  "ttf-iawriter-nerd": {
+	"name_overrides": {
+		"alpine": "font-ia-writer-nerd"
+	}
+  },
+  "ttf-ibmplex-mono-nerd": {
+	"name_overrides": {
+		"alpine": "font-ibm-plex-mono-nerd"
+	}
+  },
   "ttf-inconsolata-go-nerd": {},
   "ttf-inconsolata-lgc-nerd": {},
-  "ttf-inconsolata-nerd": {},
+  "ttf-inconsolata-nerd": {
+	"name_overrides": {
+		"alpine": "font-inconsolata-nerd"
+	}
+  },
   "ttf-intone-nerd": {},
   "ttf-iosevka-nerd": {},
   "ttf-iosevkaterm-nerd": {},
   "ttf-iosevkatermslab-nerd": {},
-  "ttf-jetbrains-mono": {},
+  "ttf-jetbrains-mono": {
+	"name_overrides": {
+		"debian": "fonts-jetbrains-mono",
+		"fedora": "jetbrains-mono-fonts",
+		"opensuse": "jetbrains-mono-fonts",
+		"alpine": "font-jetbrains-mono"
+	}
+  },
   "ttf-lekton-nerd": {},
-  "ttf-liberation-mono-nerd": {},
+  "ttf-liberation-mono-nerd": {
+	"name_overrides": {
+		"alpine": "font-liberation-mono-nerd"
+	}
+  },
   "ttf-lilex-nerd": {},
-  "ttf-manrope": {},
+  "ttf-manrope": {
+	"name_overrides": {
+		"debian": "fonts-manrope"
+	}
+  },
   "ttf-martian-mono-nerd": {},
-  "ttf-meslo-nerd": {},
-  "ttf-monofur-nerd": {},
+  "ttf-meslo-nerd": {
+	"name_overrides": {
+		"alpine": "font-meslo-nerd"
+	}
+  },
+  "ttf-monofur-nerd": {
+	"name_overrides": {
+		"alpine": "font-monofur-nerd"
+	}
+  },
   "ttf-monoid-nerd": {},
-  "ttf-mononoki-nerd": {},
+  "ttf-mononoki-nerd": {
+	"name_overrides": {
+		"alpine": "font-mononoki-nerd"
+	}
+  },
   "ttf-mplus-nerd": {},
   "ttf-nerd-fonts-symbols": {},
   "ttf-nerd-fonts-symbols-mono": {},
   "ttf-noto-nerd": {},
-  "ttf-opensans": {},
+  "ttf-opensans": {
+	"name_overrides": {
+		"debian": "fonts-open-sans",
+		"fedora": "open-sans-fonts",
+		"opensuse": "google-opensans-fonts"
+	}
+  },
   "ttf-profont-nerd": {},
   "ttf-proggyclean-nerd": {},
   "ttf-recursive-nerd": {},
   "ttf-roboto-mono-nerd": {},
-  "ttf-sharetech-mono-nerd": {},
-  "ttf-sourcecodepro-nerd": {},
-  "ttf-space-mono-nerd": {},
-  "ttf-terminus-nerd": {},
+  "ttf-sharetech-mono-nerd": {
+	"name_overrides": {
+		"alpine": "font-share-tech-mono-nerd"
+	}
+  },
+  "ttf-sourcecodepro-nerd": {
+	"name_overrides": {
+		"alpine": "font-source-code-pro-nerd"
+	}
+  },
+  "ttf-space-mono-nerd": {
+	"name_overrides": {
+		"alpine": "font-space-mono-nerd"
+	}
+  },
+  "ttf-terminus-nerd": {
+	"name_overrides": {
+		"alpine": "font-terminus-nerd"
+	}
+  },
   "ttf-times-new-roman": {},
-  "ttf-tinos-nerd": {},
-  "ttf-ubuntu-font-family": {},
-  "ttf-ubuntu-mono-nerd": {},
-  "ttf-ubuntu-nerd": {},
-  "ttf-victor-mono-nerd": {},
+  "ttf-tinos-nerd": {
+	"name_overrides": {
+		"alpine": "font-tinos-nerd"
+	}
+  },
+  "ttf-ubuntu-font-family": {
+	"name_overrides": {
+		"debian": "fonts-ubuntu"
+	}
+  },
+  "ttf-ubuntu-mono-nerd": {
+	"name_overrides": {
+		"alpine": "font-ubuntu-mono-nerd"
+	}
+  },
+  "ttf-ubuntu-nerd": {
+	"name_overrides": {
+		"alpine": "font-ubuntu-nerd"
+	}
+  },
+  "ttf-victor-mono-nerd": {
+	"name_overrides": {
+		"alpine": "font-victor-mono-nerd"
+	}
+  },
   "ttf-zed-mono-nerd": {},
   "unrar": {},
   "unzip": {},
@@ -325,7 +632,13 @@
   "wl-color-picker": {},
   "wl-screenrec-git": {},
   "wlr-randr": {},
-  "woff2-font-awesome": {},
+  "woff2-font-awesome": {
+	"name_overrides": {
+		"debian": "fonts-font-awesome",
+		"fedora": "fontawesome-fonts-web",
+		"opensuse": "fontawesome-fonts-web"
+	}
+  },
   "wtype": {},
   "x264": {},
   "xdg-dbus-proxy": {},
@@ -334,7 +647,11 @@
   "xdg-desktop-portal-hyprland": {},
   "xdg-user-dirs": {},
   "xdg-utils": {},
-  "zbar": {},
+  "zbar": {
+	"name_overrides": {
+		"debian": "zbar-tools"
+	}
+  },
   "zed": {},
   "gnome-keyring": {},
   "seahorse": {},

@@ -88,14 +88,43 @@ work.
   `run_onchange_04` (new `set_grub_var` helper: anchored in-place replace or
   append; commented defaults untouched), `grub.tmpl` (`grub_add_params` was
   already anchored/idempotent — unchanged except `read -ra`).
-- [ ] **Verify package names against the real distro repositories**: go
-  through every `.assets/packages.json` key and check the actual package
-  names in each supported distribution (pacman repos + AUR, apt, dnf,
-  zypper, apk). Fix mismatches: AUR-only packages should be replaced with
-  an eget install (`github` field pointing at the upstream repo) where the
-  upstream ships GitHub release binaries; packages that exist in a distro's
-  repos under a different name (no AUR involved) get `name_overrides` for
-  the affected distros.
+- [x] **Verify package names against the real distro repositories** — done.
+  All 215 native keys (224 minus 9 flatpak app IDs) checked against official
+  package indexes: Arch (pacman sync DB + AUR RPC), Debian 13 (trixie),
+  Ubuntu 26.04 (resolute), Alpine 3.24, Fedora 45 (release repodata) and
+  openSUSE Tumbleweed (oss repodata). Findings:
+  - **AUR-only (14 keys):** auto-cpufreq, bridge-utils, grimblast-git,
+    linux-wallpaperengine-git, nerd-fonts-sf-mono-ligatures, ttf-apple-emoji,
+    ttf-google-fonts-git, ttf-manrope, ttf-times-new-roman,
+    vmware-workstation, vscodium, wl-clipboard-history-git, wl-color-picker,
+    wl-screenrec-git. Every upstream was checked for GitHub release binaries:
+    none ships usable ones (source-only archives, no releases, or
+    fonts/proprietary/Python) → **no eget replacements**; all stay AUR
+    (auto-cpufreq and vscodium are `enabled: false` anyway).
+  - **`name_overrides` added for 66 keys** (121 distro→name pairs), e.g.
+    networkmanager→network-manager/NetworkManager, grub→grub2/grub2-tools,
+    python→python3, imagemagick→ImageMagick, pipewire-pulse→
+    pipewire-pulseaudio, zbar→zbar-tools, kvantum→qt6-style-kvantum,
+    steam→steam-installer, tesseract(-data-eng)→tesseract-ocr(-eng)/
+    tesseract-langpack-eng/tesseract-ocr-traineddata-eng/
+    tesseract-ocr-data-eng, plus the font families (fonts-*/font-*/\*-fonts)
+    and 29 nerd fonts that Alpine packages as `font-*-nerd`. Debian/Ubuntu
+    share entries via `ID_LIKE`; overrides verified against the distro
+    indexes, ambiguous nerd-font variants (Cascadia Mono vs Code, Comic
+    Shanns) left unmapped on purpose.
+  - **No equivalent exists elsewhere (left without overrides, documented
+    here so the gap is known):** base, base-devel, pacman-contrib,
+    amd-ucode (Arch-specific metas/microcode loaders); wayland (split into
+    libwayland-\*/devel packages on the other distros); python and
+    python-gobject on openSUSE (only versioned python3XX packages);
+    kservice5 on Debian/Ubuntu (absent); ffmpeg/x264 on Fedora and steam on
+    Fedora/openSUSE/Alpine (RPM Fusion/packman/none); nerd fonts on
+    Debian/Ubuntu/Fedora/openSUSE (Alpine-only); ttf-apple-emoji,
+    ttf-times-new-roman, ttf-google-fonts-git and
+    nerd-fonts-sf-mono-ligatures (nowhere outside Arch/AUR).
+  Validation: `jq` parse OK, `chezmoi execute-template` renders 121
+  `PKG_NAME_OVERRIDES` exports, rendered `run_onchange_03` shellcheck-clean,
+  `tests/pkg-install/run-tests.sh` 62/62.
 - [ ] **Installation summary tree**: after a full install, print a summary
   of what installed and what failed as a tree in the style of `eza --tree`:
   top-level nodes are the run scripts that executed (e.g. `run_once_00`,
@@ -159,9 +188,10 @@ work.
   final `-Syu`). The keyring-only `-Sy` is kept deliberately (signature
   verification after a mirror change).
 - [ ] **No automated tests**: partially done — `tests/pkg-install/run-tests.sh`
-  now covers all `pkg_install` manager branches with stubbed package-manager
-  commands (29 checks). Remaining: bats tests for the other
-  templates/helpers (`bats tests/` is anticipated by AGENTS.md).
+  now covers all `pkg_install` manager branches plus the eget/install-method
+  paths with stubbed package-manager commands (62 checks). Remaining: bats
+  tests for the other templates/helpers (`bats tests/` is anticipated by
+  AGENTS.md).
 
 ## Verified — no action needed
 
