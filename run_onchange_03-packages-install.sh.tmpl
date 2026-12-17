@@ -14,9 +14,15 @@ export CHEZMOI_SOURCE_DIR="{{ .chezmoi.sourceDir }}"
 
 declare -a PKG_NAMES=()
 declare -A PKG_HOOKS=()
+declare -A PKG_NAME_OVERRIDES=()
 {{- range $name, $cfg := (include ".assets/packages.json" | fromJson) }}
 {{- if or (not (hasKey $cfg "enabled")) $cfg.enabled }}
 PKG_NAMES+=({{ $name | quote }})
+{{- if hasKey $cfg "name_overrides" }}
+{{- range $distro, $override := $cfg.name_overrides }}
+PKG_NAME_OVERRIDES[{{ printf "%s|%s" $name $distro | quote }}]={{ $override | quote }}
+{{- end }}
+{{- end }}
 {{- if hasKey $cfg "post_install" }}
 IFS= read -r -d '' _hook <<'__PKG_HOOK__' || true
 {{ join "\n" $cfg.post_install }}

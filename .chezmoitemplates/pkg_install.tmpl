@@ -2,6 +2,45 @@ for PKG_MGR in pacman apt dnf zypper apk; do
   command -v "$PKG_MGR" >/dev/null 2>&1 && break
 done
 
+# Space-separated distro identifiers of the current system: the exact
+# os-release ID first, then the ID_LIKE families (e.g. "artix arch" on
+# Artix Linux). Empty when no os-release file is readable.
+pkg_distro_ids() {
+  local f
+  for f in /usr/lib/os-release /etc/os-release; do
+    [[ -r $f ]] || continue
+    (
+      # shellcheck disable=SC1090,SC1091  # trusted system file
+      . "$f"
+      printf '%s %s\n' "${ID:-}" "${ID_LIKE:-}"
+    ) | xargs
+    return 0
+  done
+  return 0
+}
+
+# Map a canonical package name (the key in packages.json) to the name used by
+# the current distribution. Overrides come from the `name_overrides` field in
+# packages.json, exported by run_onchange_03 into PKG_NAME_OVERRIDES as
+# "<canonical>|<distro>" -> "<name>". Lookup order: exact distro ID, then
+# each ID_LIKE family, then the package manager name (a generic fallback
+# shared by every distro using it, e.g. "pacman"). Echoes the canonical name
+# when there is no override.
+resolve_pkg_name() {
+  local name="$1" d key
+  local -a distros
+  read -ra distros <<<"$(pkg_distro_ids) $PKG_MGR"
+  for d in "${distros[@]}"; do
+    [[ -n $d ]] || continue
+    key="${name}|${d}"
+    if [[ -n ${PKG_NAME_OVERRIDES[$key]:-} ]]; then
+      printf '%s' "${PKG_NAME_OVERRIDES[$key]}"
+      return 0
+    fi
+  done
+  printf '%s' "$name"
+}
+
 # Print the words that appear in exactly one of the two space-separated lists.
 diff_words() {
   local list1 list2
@@ -46,6 +85,18 @@ pkg_install() {
   local notfound="$1"
   local pacmanpkgs yaypkgs flatpakpkgs installed_apps notinstalledpkg
   [[ -z $notfound ]] && return 0
+
+  # Resolve canonical names (packages.json keys) to the names used by the
+  # current distribution; no-ops when there are no overrides.
+  local -a words resolved=()
+  local w r
+  read -ra words <<<"$notfound"
+  for w in "${words[@]}"; do
+    r=$(resolve_pkg_name "$w")
+    [[ $r != "$w" ]] && echo -e "\e[33m\t::Name override: $w -> $r\e[0m"
+    resolved+=("$r")
+  done
+  notfound="${resolved[*]}"
 
   echo -e "\e[32mInstalling packages:\e[0m"
 
@@ -104,13 +155,16 @@ pkg_install_json() {
   pkg_install "${names[*]}"
 
   echo -e "\e[32mRunning post_install hooks:\e[0m"
-  local flatpaks name
+  local flatpaks name installed_name
   flatpaks=$(flatpak list --app --columns=application 2>/dev/null)
 
   for name in "${names[@]}"; do
     [[ -n ${PKG_HOOKS[$name]:-} ]] || continue
 
-    if ! pacman -Qq "$name" &>/dev/null && ! grep -qxF "$name" <<<"$flatpaks"; then
+    # Hooks are keyed by the canonical name; the installed package (if any)
+    # carries the distribution-specific one.
+    installed_name=$(resolve_pkg_name "$name")
+    if ! pacman -Qq "$installed_name" &>/dev/null && ! grep -qxF "$installed_name" <<<"$flatpaks"; then
       echo -e "\e[33m\t::Skip hook for $name (not installed)\e[0m"
       continue
     fi
