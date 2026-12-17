@@ -34,62 +34,81 @@ sudo sysctl --system
 
 ### swap file
 
-status "Creating swap file 16GB"
-echo "Creating swap file..."
+status "Checking swap file"
+echo "Checking swap file..."
 
-SWAP_SIZE="16G"
 SWAP_PATH="/swapfile"
+SWAP_MAX_MB=16384
 
-FS_TYPE=$(df -Th / | awk 'NR==2 {print $2}')
+# Default swap size: RAM size, never more than 16 GB.
+RAM_MB=$(awk '/^MemTotal:/ {printf "%d", $2 / 1024}' /proc/meminfo)
+SWAP_SIZE_MB=$RAM_MB
+(( SWAP_SIZE_MB > SWAP_MAX_MB )) && SWAP_SIZE_MB=$SWAP_MAX_MB
 
-if [ -f "$SWAP_PATH" ]; then
-  sudo swapoff "$SWAP_PATH"
-  sudo rm -f "$SWAP_PATH"
+if awk -v p="$SWAP_PATH" '$1 == p {found=1} END {exit !found}' /proc/swaps; then
+  status "Swap file already active"
+  echo "Swap file already active, skipping."
+elif [ -f "$SWAP_PATH" ] && [ "$(sudo blkid -p -o value -s TYPE "$SWAP_PATH" 2>/dev/null)" = "swap" ]; then
+  # Valid but inactive swap file — keep it, just enable it.
+  status "Enabling existing swap file"
+  echo "Enabling existing swap file..."
+  sudo swapon "$SWAP_PATH"
+else
+  [ -f "$SWAP_PATH" ] && sudo rm -f "$SWAP_PATH"
+  AVAIL_MB=$(df -B1 --output=avail / | tail -n 1 | tr -dc '0-9')
+  [[ $AVAIL_MB =~ ^[0-9]+$ ]] || AVAIL_MB=0
+  AVAIL_MB=$(( AVAIL_MB / 1024 / 1024 ))
+  if (( AVAIL_MB < SWAP_SIZE_MB )); then
+    status "Not enough disk space for swap file"
+    echo "Warning: not enough free disk space for a ${SWAP_SIZE_MB}M swap file, skipping."
+  else
+    FS_TYPE=$(df -T / | awk 'NR==2 {print $2}')
+    case "$FS_TYPE" in
+      f2fs)
+        sudo touch "$SWAP_PATH"
+        sudo truncate -s 0 "$SWAP_PATH"
+        sudo f2fs_io pinfile set "$SWAP_PATH"
+        sudo fallocate -l "${SWAP_SIZE_MB}M" "$SWAP_PATH"
+        ;;
+      btrfs)
+        sudo touch "$SWAP_PATH"
+        sudo chattr +C "$SWAP_PATH"
+        if command -v btrfs >/dev/null 2>&1; then
+          sudo btrfs property set "$SWAP_PATH" compression none
+        fi
+        sudo truncate -s 0 "$SWAP_PATH"
+        sudo dd if=/dev/zero of="$SWAP_PATH" bs=1M count="$SWAP_SIZE_MB" status=progress
+        ;;
+      ext4|xfs)
+        sudo fallocate -l "${SWAP_SIZE_MB}M" "$SWAP_PATH"
+        ;;
+      *)
+        sudo dd if=/dev/zero of="$SWAP_PATH" bs=1M count="$SWAP_SIZE_MB" status=progress
+        ;;
+    esac
+    sudo chmod 600 "$SWAP_PATH"
+    sudo mkswap "$SWAP_PATH"
+    sudo swapon "$SWAP_PATH"
+  fi
 fi
 
-case "$FS_TYPE" in
-  f2fs)
-    sudo touch "$SWAP_PATH"
-    sudo truncate -s 0 "$SWAP_PATH"
-    sudo f2fs_io pinfile set "$SWAP_PATH"
-    sudo fallocate -l "$SWAP_SIZE" "$SWAP_PATH"
-    ;;
-    
-  btrfs)
-    sudo touch "$SWAP_PATH"
-    sudo chattr +C "$SWAP_PATH"
-    if command -v btrfs >/dev/null 2>&1; then
-        sudo btrfs property set "$SWAP_PATH" compression none
-    fi
-    sudo truncate -s 0 "$SWAP_PATH"
-    sudo dd if=/dev/zero of="$SWAP_PATH" bs=1M count=$(echo "$SWAP_SIZE" | sed 's/G//')000 status=progress
-    ;;
-    
-  ext4|xfs)
-    sudo fallocate -l "$SWAP_SIZE" "$SWAP_PATH"
-    ;;
-    
-  *)
-    sudo dd if=/dev/zero of="$SWAP_PATH" bs=1M count=$(echo "$SWAP_SIZE" | sed 's/G//')000 status=progress
-    ;;
-esac
-
-sudo chmod 600 "$SWAP_PATH"
-sudo mkswap "$SWAP_PATH"
-sudo swapon "$SWAP_PATH"
-
-if ! grep -q "$SWAP_PATH" /etc/fstab; then
+if [ -f "$SWAP_PATH" ] && ! grep -qs "^${SWAP_PATH}[[:space:]]" /etc/fstab; then
   echo "$SWAP_PATH none swap sw 0 0" | sudo tee -a /etc/fstab > /dev/null
 fi
 
 ### suspend check
 
 status "Creating suspend checker daemon for closed lid"
-sudo cp "{{ .chezmoi.sourceDir }}/.assets/logind.conf" "/etc/systemd/logind.conf"
+if ! cmp -s "{{ .chezmoi.sourceDir }}/.assets/logind.conf" /etc/systemd/logind.conf; then
+  if [ -f /etc/systemd/logind.conf ] && [ ! -f /etc/systemd/logind.conf.bak ]; then
+    sudo cp -a /etc/systemd/logind.conf /etc/systemd/logind.conf.bak
+  fi
+  sudo cp "{{ .chezmoi.sourceDir }}/.assets/logind.conf" "/etc/systemd/logind.conf"
+fi
 sudo cp "{{ .chezmoi.sourceDir }}/.assets/check-lid.service" "/etc/systemd/system/check-lid.service"
 sudo cp "{{ .chezmoi.sourceDir }}/.assets/check_lid_after_wakeup.sh" "/usr/local/bin/check_lid_after_wakeup.sh"
 sudo chmod +x /usr/local/bin/check_lid_after_wakeup.sh
-manage_service "-" "daemon-reload"
+manage_service "" "daemon-reload"
 manage_service "check-lid" "enable-now"
 
 ### grub settings
