@@ -3,6 +3,30 @@ if [ "$EUID" -eq 0 ]; then
   exit 1
 fi
 
+# Ask for the password once per chezmoi run: `sudo -v` refreshes the
+# timestamp here, and the detached keep-alive below refreshes it every 45
+# seconds for up to one hour, so subsequent run_* scripts (and package
+# post_install hooks) never prompt again.
 sudo -v
 
-while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
+SUDO_KEEPALIVE_PIDFILE="${XDG_RUNTIME_DIR:-/tmp}/chezmoi-sudo-keepalive-$(id -u).pid"
+
+# Reuse the keep-alive if it is already running; otherwise start a new
+# detached one. It stops early if the sudo credentials disappear and
+# self-terminates after one hour at most.
+keepalive_pid=""
+[ -r "$SUDO_KEEPALIVE_PIDFILE" ] && keepalive_pid=$(<"$SUDO_KEEPALIVE_PIDFILE")
+if [[ -z $keepalive_pid ]] || ! kill -0 "$keepalive_pid" 2>/dev/null; then
+  rm -f "$SUDO_KEEPALIVE_PIDFILE"
+  nohup bash -c '
+    pidfile=$1
+    printf "%s" "$$" >"$pidfile"
+    end=$((SECONDS + 3600))
+    while (( SECONDS < end )); do
+      sudo -n true 2>/dev/null || exit 0
+      sleep 45
+    done
+    rm -f "$pidfile"
+  ' _ "$SUDO_KEEPALIVE_PIDFILE" </dev/null >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+fi
