@@ -98,13 +98,25 @@ object with the following fields:
   run only if the package is actually installed (pacman or flatpak). They
   re-run whenever `packages.json` changes, so keep them idempotent; a failed
   hook is logged but does not fail the whole run.
+- `name_overrides` (optional) — an object mapping a distro identifier to the
+  name the package has on that distro, so the JSON key can stay the canonical
+  (e.g. Arch) name:
+  `"hyprland": { "name_overrides": { "ubuntu": "hyprland-gnome" } }`.
+  `resolve_pkg_name` picks the override by exact os-release `ID`, then each
+  `ID_LIKE` family, then the package manager name (e.g. `"pacman"`); when
+  nothing matches, the canonical name is used. `run_onchange_03` exports the
+  map as `PKG_NAME_OVERRIDES["<name>|<distro>"]`.
 
 ## Helper functions (from `.chezmoitemplates/`)
 
 - **`pkg_install <packages...>`** — installs packages with a cascade:
   pacman → AUR (`yay`) → flatpak; the same for a list —
-  `pkg_install_json` (uses the `PKG_NAMES`/`PKG_HOOKS` arrays).
-  Currently only supports `PKG_MGR == "pacman"`.
+  `pkg_install_json` (uses the `PKG_NAMES`/`PKG_HOOKS` arrays). Names are
+  resolved through `resolve_pkg_name` (see `name_overrides` above) before
+  installation. Currently only supports `PKG_MGR == "pacman"`.
+- **`resolve_pkg_name <canonical-name>`** / **`pkg_distro_ids`** — map a
+  canonical package name to the distro-specific one (`name_overrides`);
+  `pkg_distro_ids` prints the os-release `ID` followed by `ID_LIKE`.
 - **`manage_service <name> <action>`** — actions `enable`, `enable-now`,
   `start`, `restart`, `disable`, `disable-now`, `daemon-reload`; supports
   systemd, OpenRC, runit, and SysVinit. On systemd a missing unit is

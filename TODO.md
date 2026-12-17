@@ -11,10 +11,17 @@ work.
 - [ ] **Real multi-distro support**: create a `00` (dependencies) script for
   every supported distribution and add per-distro branches to the
   `pkg_install` function (currently only `pacman` is implemented).
-- [ ] **Per-distro package name overrides**: allow overriding package names
-  per distribution (e.g. a package called `hyprland` on one distro may be
-  packaged as `hyprland-ubuntu` on another), so `packages.json` can keep
-  canonical names.
+- [x] **Per-distro package name overrides** — done: optional `name_overrides`
+  object in `packages.json` maps a distro identifier to the distro-specific
+  package name (`{"ubuntu": "..."}`), so JSON keys stay canonical.
+  `pkg_distro_ids` reads os-release `ID`/`ID_LIKE`; `resolve_pkg_name`
+  resolves a canonical name via exact `ID` → `ID_LIKE` family → package
+  manager name (fallback), no-op without overrides. Applied inside
+  `pkg_install` (with a "Name override: a -> b" notice) and in the
+  post_install hook installed-check (hooks stay keyed by the canonical
+  name). `run_onchange_03` emits `PKG_NAME_OVERRIDES`. Functionally tested
+  (priority order, ID_LIKE, empty os-release, template rendering);
+  shellcheck-clean. Documented in AGENTS.md.
 - [x] **Rename `pre_install`** → done: renamed to `post_install` in
   `packages.json` (17 hooks), `run_onchange_03`, and the `pkg_install_json`
   output; AGENTS.md updated.
