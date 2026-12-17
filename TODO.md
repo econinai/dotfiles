@@ -33,9 +33,14 @@ work.
 - [ ] **Install-method override in `packages.json`**: add a parameter that
   forces a specific install backend — e.g. a package available via pacman can
   be forced to install through AUR by setting this parameter.
-- [ ] **Dolphin service menu**: add a context-menu entry that quickly grants
-  the selected files/folders access to the needed flatpak app(s) (e.g. via
-  `flatpak override --filesystem=...`).
+- [x] **Dolphin service menu** — done: `dot_local/bin/flatpak-grant-access`
+  takes `file://` URLs (percent-decoded) or plain paths, lets the user pick
+  one or more installed Flatpak apps (zenity → wofi → rofi → dmenu →
+  terminal fallback), and applies `flatpak override --filesystem=<path>` in
+  the app's install scope (user when installed per-user, system otherwise).
+  Wired up via `dot_local/share/kio/servicemenus/
+  grant-flatpak-access.desktop.tmpl` (`KonqPopupMenu/Plugin`, top-level,
+  files + directories). Shellcheck-clean; installed and verified live.
 - [x] **Fix swapfile installation** — done in `run_once_02`: skip when a
   valid swap is already active; keep an existing valid (inactive) swap file;
   size = RAM capped at 16 GB; free disk space checked before creating.

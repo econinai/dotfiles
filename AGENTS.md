@@ -42,6 +42,7 @@ prefixes**:
 | `dot_config/noctalia/` | Noctalia configs: `settings.toml`, `templates.toml`, plugins (`plugins/materialized/...`, Luau code), theme templates (`templates/gtk`, `templates/kvantum`), community templates (`community-templates/`: discord, steam, telegram, vscode, zen-browser). |
 | `dot_config/zed/`, `dot_config/ghostty/`, `dot_config/private_VSCodium/`, `dot_config/private_fish/`, `dot_config/qt5ct/`, `dot_config/qt6ct/`, `dot_config/private_gtk-3.0/`, `dot_config/gtk-4.0/` | Application and toolkit configs. |
 | `dot_var/app/...` | Flatpak application data managed from the repository (`~/.var/app/...`). |
+| `dot_local/` | Per-user files under `~/.local/`: `bin/flatpak-grant-access` (grants Flatpak filesystem access to selected paths) and `share/kio/servicemenus/grant-flatpak-access.desktop.tmpl` (the Dolphin context-menu entry that calls it). |
 | `dot_git-prompt.sh` | Git prompt for bash. |
 | `run_once_NN-*.sh.tmpl`, `run_onchange_NN-*.sh.tmpl` | System scripts (see below). |
 
