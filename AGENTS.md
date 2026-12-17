@@ -1,0 +1,145 @@
+# AGENTS.md
+
+## Project description
+
+This is a **chezmoi source directory** (dotfiles repository) located in
+`~/.local/share/chezmoi`. The repository automates the installation and
+configuration of a Linux desktop environment on Arch Linux and compatible
+distributions (Artix, Fedora, openSUSE, etc.): the Hyprland Wayland
+compositor, the Noctalia shell, the Ghostty terminal, the Zed editor, the
+fish shell, GTK/Qt/Kvantum themes, and system settings (drivers, swap, udev,
+GRUB, service management).
+
+Remote: `https://github.com/econinai/dotfiles.git`, main branch — `main`.
+
+## How it works
+
+chezmoi applies the files from this directory to the user's home directory
+(`chezmoi apply`), while the `run_*` scripts perform system configuration as
+the regular user (using `sudo` internally).
+
+### File naming (source state)
+
+Files are named according to chezmoi's rules — **do not rename these
+prefixes**:
+
+- `dot_X` → `~/.X` (leading dot): `dot_bashrc` → `~/.bashrc`,
+  `dot_gitconfig` → `~/.gitconfig`.
+- `private_X` → `~/.X` with `0600` permissions: `dot_config/private_fish` →
+  `~/.config/fish`, `dot_config/zed/private_settings.json` →
+  `~/.config/zed/settings.json`.
+- The `.tmpl` suffix means the file is a chezmoi Go template.
+
+## Structure
+
+| Path | Purpose |
+|------|---------|
+| `.chezmoitemplates/` | Reusable Go template mixins included in scripts via `{{ template "..." . }}`: `statusbar.tmpl` (status line at the bottom of the terminal), `sudo.tmpl` (sudo check and keep-alive), `pkg_install.tmpl` (package installation functions), `service.tmpl` (the `manage_service` function), `grub.tmpl` (`grub_add_params`, `update_grub`). |
+| `.assets/` | Resources copied into the system by the scripts: `packages.json`, themes (cursor/icons/GRUB as tar.xz), configs for `auto-cpufreq`, `tlp`, `logind.conf`, `check-lid.service` + `check_lid_after_wakeup.sh`, `greetdconfig.toml`. |
+| `SKILLS/` | Reusable agent skills for Bash scripting and testing (each subdir has a `SKILL.md`): `bash-defensive-patterns`, `bash-linux`, `bash-pro`, `bash-scripting`, `bats-testing-patterns`. Consult the relevant skill when writing or reviewing shell scripts and tests in this repo. |
+| `dot_config/hypr/hyprland.lua` | Hyprland configuration (written in Lua). |
+| `dot_config/noctalia/` | Noctalia configs: `settings.toml`, `templates.toml`, plugins (`plugins/materialized/...`, Luau code), theme templates (`templates/gtk`, `templates/kvantum`), community templates (`community-templates/`: discord, steam, telegram, vscode, zen-browser). |
+| `dot_config/zed/`, `dot_config/ghostty/`, `dot_config/private_VSCodium/`, `dot_config/private_fish/`, `dot_config/qt5ct/`, `dot_config/qt6ct/`, `dot_config/private_gtk-3.0/`, `dot_config/gtk-4.0/` | Application and toolkit configs. |
+| `dot_var/app/...` | Flatpak application data managed from the repository (`~/.var/app/...`). |
+| `dot_git-prompt.sh` | Git prompt for bash. |
+| `run_once_NN-*.sh.tmpl`, `run_onchange_NN-*.sh.tmpl` | System scripts (see below). |
+
+## Apply scripts (numbered order)
+
+1. **`run_once_00-dependencies-install.sh.tmpl`** (once) — basic
+   pacman preparation: `Color`/`ILoveCandy`, reflector + timer, multilib,
+   installing the `yay` AUR helper (built from git), flatpak + flathub, xdg
+   menu, full system upgrade, kernel headers (`linux-headers`/`-lts`/`-zen`
+   depending on `uname -r`).
+2. **`run_once_01-video-drivers-install.sh.tmpl`** (once) — video drivers
+   based on `lspci`: NVIDIA (old chips → the 580xx branch, new ones →
+   `nvidia-open-dkms`), AMD, Intel, otherwise mesa; for NVIDIA — modules in
+   initramfs (`mkinitcpio`/`update-initramfs`/`dracut`), suspend/hibernate/
+   resume services, and the GRUB parameter
+   `nvidia.NVreg_PreserveVideoMemoryAllocations=1`.
+3. **`run_once_02-system-settings.sh.tmpl`** (once) — udev rules
+   (USB-sync, autosuspend, keyboard LED backlight), sysctl
+   `ip_default_ttl=65`, a 16G swap file taking the filesystem into account
+   (`f2fs`/`btrfs`/`ext4`/`xfs`), a daemon checking for a closed lid after
+   suspend, power-saving GRUB parameters (`pcie_aspm`,
+   `nvme_core.default_ps_max_latency_us`).
+4. **`run_onchange_03-packages-install.sh.tmpl`** (on change) — installs
+   packages from `.assets/packages.json` via `pkg_install_json`; runs
+   `pre_install` hooks for the installed packages.
+5. **`run_onchange_04-themes-install.sh.tmpl`** (on change) — installs
+   cursor/icon/GRUB themes from `.assets/themes/`, applies GTK themes via
+   `gsettings`.
+
+### Important mechanism: sha256 comments in `run_onchange_*`
+
+Scripts 03 and 04 contain commented lines like:
+
+```
+# {{ include ".assets/packages.json" | sha256sum }}
+```
+
+They exist so that `chezmoi` re-runs the script when the included assets
+change (packages.json, themes). During `chezmoi apply`, chezmoi regenerates
+these hashes itself. **Do not remove them** and do not write hashes by hand.
+
+## `.assets/packages.json`
+
+A JSON dictionary of packages. The key is the package name; the value is an
+object with the following fields:
+
+- `enabled` (default `true`) — `false` excludes the package from installation
+  (e.g. `kitty`, `libvirt`, `vscodium`, `auto-cpufreq`).
+- `pre_install` — an array of bash strings executed after the package is
+  installed. The `$CHEZMOI_SOURCE_DIR` variable (the repository directory)
+  and the `manage_service` function from `service.tmpl` are available. Hooks
+  run only if the package is actually installed (pacman or flatpak).
+
+## Helper functions (from `.chezmoitemplates/`)
+
+- **`pkg_install <packages...>`** — installs packages with a cascade:
+  pacman → AUR (`yay`) → flatpak; the same for a list —
+  `pkg_install_json` (uses the `PKG_NAMES`/`PKG_HOOKS` arrays).
+  Currently only supports `PKG_MGR == "pacman"`.
+- **`manage_service <name> <action>`** — actions `enable`, `enable-now`,
+  `start`, `disable`, `disable-now`, `daemon-reload`; supports systemd,
+  OpenRC, runit, and SysVinit.
+- **`status "<text>"`**, `status_start`, `status_stop` — a status line in the
+  last row of the terminal.
+- **`grub_add_params "<params>"`**, `update_grub` — idempotently adds
+  parameters to `GRUB_CMDLINE_LINUX_DEFAULT` and regenerates the config.
+- `sudo.tmpl` — exits with an error when run as root (`EUID == 0`) and keeps
+  sudo active in the background.
+
+## Rules for agents
+
+- Do not run `chezmoi apply` as root; the scripts use `sudo` themselves.
+- `.tmpl` scripts must not be executed directly — they are templates. For
+  debugging, use `chezmoi execute-template <script.tmpl>`.
+- Add new system scripts with `run_once_NN-*` / `run_onchange_NN-*`
+  numbering (NN is a two-digit order number).
+- Add new packages to `.assets/packages.json` rather than as separate
+  scripts.
+- Maintain cross-distro compatibility: new scripts must account for different
+  package managers (`pacman`/`apt`/`dnf`/`zypper`/`apk`), init systems, and
+  GRUB paths, just like the existing scripts.
+- Files under `dot_config/noctalia/plugins/...` and `community-templates/...`
+  are mostly third-party Noctalia plugin code — do not modify them unless
+  absolutely necessary.
+- Commit messages follow the Conventional Commits style
+  (`feat:`, `fix:`, `chore:`, `refactor:`), in English.
+- `log.txt` is listed in `.gitignore`.
+- The `SKILLS/` directory holds reusable agent skills for Bash scripting and
+  testing. When working on shell scripts or tests in this repo, consult the
+  matching `SKILLS/*/SKILL.md` (e.g. `bash-defensive-patterns` for robust
+  scripts, `bats-testing-patterns` for tests) before making changes.
+- After every edit to a `.sh` or `.sh.tmpl` file, run `shellcheck`
+  and fix all warnings.
+- If tests are available (`bats tests/` or `./scripts/test-in-vm.sh`),
+  run them before finishing the task.
+- Always track progress in the `TODO.md` file. After a context compaction,
+  the first thing to do is read `TODO.md` and check `git status` before
+  continuing work.
+- Running `chezmoi apply` without the `--dry-run` flag is forbidden, so as
+  not to break the real home directory; alternatively, test applying only in
+  an isolated temporary folder
+  (`chezmoi init --apply --destination /tmp/test-home`).
