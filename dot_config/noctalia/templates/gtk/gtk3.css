@@ -56,3 +56,170 @@
 @define-color theme_unfocused_selected_bg_color @accent_bg_color;
 @define-color theme_unfocused_selected_fg_color @accent_fg_color;
 
+/*
+ * Widget styling — approximates the noctalia Kvantum theme: accent-tinted
+ * buttons with rounded corners, thin scales with a round handle, rounded
+ * menus, popovers, entries and scrollbar pills. Colors reference the
+ * @define-color values above, so light and dark schemes both follow the
+ * active noctalia color scheme.
+ */
+
+/* --- Buttons: accent tint, rounded corners ---------------------------- */
+/* Special buttons (suggested/destructive), flat buttons, and
+   circular/titlebar/OSD buttons keep the base theme's own styling;
+   everything else gets the kvantum tint. */
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(.circular):not(.titlebutton):not(.osd) {
+  border-radius: 6px;
+  background-image: none;
+  background-color: alpha(@accent_bg_color, 0.1);
+  color: @window_fg_color;
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(.circular):not(.titlebutton):not(.osd):hover {
+  background-color: alpha(@accent_bg_color, 0.18);
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(.circular):not(.titlebutton):not(.osd):active,
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(.circular):not(.titlebutton):not(.osd):checked,
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(.circular):not(.titlebutton):not(.osd):focus {
+  background-color: alpha(@accent_bg_color, 0.4);
+}
+
+button:disabled {
+  background-color: alpha(@window_fg_color, 0.05);
+  color: alpha(@window_fg_color, 0.45);
+}
+
+/* --- Entries: subtle fill, rounded, accent border on focus ------------ */
+entry {
+  border-radius: 6px;
+  background-image: none;
+  background-color: alpha(@window_fg_color, 0.06);
+  color: @view_fg_color;
+  border: 1px solid alpha(@window_fg_color, 0.15);
+  box-shadow: none;
+}
+
+entry:focus {
+  border-color: alpha(@accent_bg_color, 0.9);
+  background-color: alpha(@window_fg_color, 0.08);
+}
+
+entry:disabled {
+  color: alpha(@window_fg_color, 0.45);
+}
+
+/* --- Scales: thin accent groove, round handle ------------------------- */
+scale trough {
+  min-height: 6px;
+  min-width: 6px;
+  border-radius: 3px;
+  background-image: none;
+  background-color: alpha(@accent_bg_color, 0.4);
+  border: none;
+  box-shadow: none;
+}
+
+/* The base theme sets the groove thickness through orientation-specific
+   selectors; repeat it at the same specificity so the override holds
+   regardless of how the cascade resolves equal-priority conflicts. */
+scale.horizontal trough,
+scale.vertical trough {
+  min-height: 6px;
+  min-width: 6px;
+}
+
+scale slider {
+  min-width: 14px;
+  min-height: 14px;
+  margin: -4px;
+  border: none;
+  border-radius: 50%;
+  background-image: none;
+  background-color: @accent_bg_color;
+  box-shadow: 0 1px 3px alpha(#000000, 0.3);
+}
+
+scale slider:hover {
+  background-color: @accent_bg_color;
+  box-shadow: 0 0 0 3px alpha(@accent_bg_color, 0.25), 0 1px 3px alpha(#000000, 0.3);
+}
+
+scale slider:active {
+  background-color: @accent_bg_color;
+  box-shadow: 0 0 0 4px alpha(@accent_bg_color, 0.35), 0 1px 3px alpha(#000000, 0.3);
+}
+
+/* --- Progress bars: rounded groove and accent fill -------------------- */
+progressbar trough {
+  min-height: 8px;
+  min-width: 8px;
+  border-radius: 4px;
+  background-image: none;
+  background-color: alpha(@window_fg_color, 0.1);
+  border: none;
+  box-shadow: none;
+}
+
+progressbar.horizontal trough,
+progressbar.vertical trough {
+  min-height: 8px;
+  min-width: 8px;
+}
+
+progressbar trough > progress {
+  border-radius: 4px;
+  background-image: none;
+  background-color: @accent_bg_color;
+  border: none;
+  box-shadow: none;
+}
+
+/* --- Scrollbars: rounded pill, no groove ------------------------------ */
+scrollbar trough {
+  background-color: transparent;
+  border: none;
+}
+
+scrollbar slider {
+  background-color: alpha(@window_fg_color, 0.25);
+}
+
+scrollbar slider:hover {
+  background-color: alpha(@window_fg_color, 0.4);
+}
+
+scrollbar slider:active,
+scrollbar slider:hover:active {
+  background-color: alpha(@window_fg_color, 0.55);
+}
+
+/* --- Menus, popovers, tooltips: rounded surfaces ---------------------- */
+menu {
+  border-radius: 12px;
+  background-color: @popover_bg_color;
+  border: 1px solid alpha(@window_fg_color, 0.12);
+  padding: 4px;
+}
+
+menuitem {
+  border-radius: 6px;
+}
+
+popover,
+popover.background {
+  border-radius: 12px;
+  background-color: @popover_bg_color;
+  border: 1px solid alpha(@window_fg_color, 0.12);
+  box-shadow: 0 2px 8px alpha(#000000, 0.3);
+}
+
+tooltip,
+tooltip.background {
+  border-radius: 6px;
+  background-color: @popover_bg_color;
+  color: @view_fg_color;
+  border: 1px solid alpha(@window_fg_color, 0.12);
+  box-shadow: 0 2px 6px alpha(#000000, 0.3);
+}
+

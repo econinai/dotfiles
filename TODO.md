@@ -46,10 +46,17 @@ work.
   after 1 h, reuses an existing keep-alive), so later `run_*` scripts and
   hooks do not re-prompt. Note: relies on sudo's default global timestamp
   type; with `timestamp_type=tty` it degrades to the old per-script behavior.
-- [ ] **GTK theme styling**: bring `dot_config/noctalia/templates/gtk/`
-  closer to the look of `dot_config/noctalia/templates/kvantum/` — first of
-  all buttons, sliders, and rounded corners (`gtk3.css`/`gtk4.css` currently
-  only define colors).
+- [x] **GTK theme styling** — done: `gtk3.css`/`gtk4.css` now carry widget
+  rules on top of the `@define-color` blocks, approximating the kvantum
+  look: accent-tinted buttons with rounded corners (flat/suggested/
+  destructive/circular/titlebar/OSD buttons keep the base theme's styling),
+  thin accent grooves with round handles on scales, rounded progressbars,
+  rounded entries, scrollbar pills, rounded menus/popovers/tooltips.
+  Verified with the real GTK parsers (both files load without errors under
+  GTK 3 and GTK 4) and against the base theme's cascade: user `gtk.css`
+  loads at `PRIORITY_USER` (800) in both toolkits — above adw-gtk3's
+  theme/libadwaita providers (200–600) — and every conflicting rule uses
+  equal-or-higher specificity than the theme's.
 - [ ] **Add `eget` as a fourth install path** in `pkg_install`: install
   binaries directly from GitHub repositories via `eget`; `eget` itself
   should be installed from AUR (`https://aur.archlinux.org/eget-bin.git`).
