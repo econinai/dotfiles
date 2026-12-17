@@ -1,5 +1,11 @@
-for PKG_MGR in pacman apt dnf zypper apk; do
-  command -v "$PKG_MGR" >/dev/null 2>&1 && break
+# Detect the native package manager. Left empty when none of the supported
+# ones is present; pkg_install then reports an error instead of guessing.
+PKG_MGR=""
+for mgr in pacman apt dnf zypper apk; do
+  if command -v "$mgr" >/dev/null 2>&1; then
+    PKG_MGR="$mgr"
+    break
+  fi
 done
 
 # Space-separated distro identifiers of the current system: the exact
@@ -49,16 +55,25 @@ diff_words() {
   comm -3 <(printf '%s\n' "$list1") <(printf '%s\n' "$list2") | tr -d '\t' | tr '\n' ' ' | xargs
 }
 
-# Packages from $1 that exist in the pacman sync databases.
-# One `pacman -Sl` query instead of one `pacman -Si` round-trip per package.
-filter_pacman() {
-  local sync_pkgs p
-  sync_pkgs=$(pacman -Sl 2>/dev/null | awk '{print $2}')
+# Echo the words of $1 that appear in the newline-separated list $2.
+filter_in_list() {
+  local list="$2" p
   local -a pkgs
   read -ra pkgs <<<"$1"
   for p in "${pkgs[@]}"; do
-    grep -qxF "$p" <<<"$sync_pkgs" && echo "$p"
+    grep -qxF "$p" <<<"$list" && echo "$p"
   done | xargs
+}
+
+# Packages from $1 that exist in the pacman sync databases.
+# One `pacman -Sl` query instead of one `pacman -Si` round-trip per package.
+filter_pacman() {
+  filter_in_list "$1" "$(pacman -Sl 2>/dev/null | awk '{print $2}')"
+}
+
+# Packages from $1 that are already installed via pacman.
+filter_installed() {
+  filter_in_list "$1" "$(pacman -Qq 2>/dev/null)"
 }
 
 # Packages from $1 that exist in the AUR.
@@ -70,20 +85,175 @@ filter_yay() {
   done | xargs
 }
 
-# Packages from $1 that are already installed via pacman.
-filter_installed() {
-  local installed p
-  installed=$(pacman -Qq 2>/dev/null)
+# Packages from $1 that exist in the apt cache (Debian/Ubuntu).
+filter_apt() {
+  filter_in_list "$1" "$(apt-cache pkgnames 2>/dev/null)"
+}
+
+# Packages from $1 that are already installed via dpkg (Debian/Ubuntu).
+filter_apt_installed() {
+  filter_in_list "$1" "$(dpkg-query -W -f='${Package}\n' 2>/dev/null)"
+}
+
+# Packages from $1 that exist in the dnf repositories (Fedora/RHEL).
+# Per-package query: there is no cheap "list everything" equivalent to
+# `pacman -Sl` that also works before the first metadata download.
+filter_dnf() {
+  local p
   local -a pkgs
   read -ra pkgs <<<"$1"
   for p in "${pkgs[@]}"; do
-    grep -qxF "$p" <<<"$installed" && echo "$p"
+    [[ -n $(dnf repoquery -q "$p" 2>/dev/null) ]] && echo "$p"
   done | xargs
 }
 
+# Packages from $1 that are already installed via rpm (dnf and zypper).
+filter_rpm_installed() {
+  filter_in_list "$1" "$(rpm -qa --qf '%{NAME}\n' 2>/dev/null)"
+}
+
+# Packages from $1 that exist in the zypper repositories (openSUSE).
+filter_zypper() {
+  local p
+  local -a pkgs
+  read -ra pkgs <<<"$1"
+  for p in "${pkgs[@]}"; do
+    # A found package prints a "Name : value" info line; a missing one does not.
+    zypper --non-interactive info "$p" 2>/dev/null | grep -qm1 '^Name[[:space:]]*:' && echo "$p"
+  done | xargs
+}
+
+# Packages from $1 that exist in the apk index (Alpine).
+# Needs an up-to-date index: run_once_00 runs `apk update` first.
+filter_apk() {
+  local p
+  local -a pkgs
+  read -ra pkgs <<<"$1"
+  for p in "${pkgs[@]}"; do
+    [[ -n $(apk search -x "$p" 2>/dev/null) ]] && echo "$p"
+  done | xargs
+}
+
+# Packages from $1 that are already installed via apk (Alpine).
+# `apk info` prints "<name>-<version>" per line; the version suffix is
+# stripped so plain names can be matched.
+filter_apk_installed() {
+  filter_in_list "$1" "$(apk info 2>/dev/null | awk '{ sub(/-[0-9][^ ]*$/, "", $1); print $1 }')"
+}
+
+# Whether $1 is installed through the native package manager.
+pkg_is_installed() {
+  case "$PKG_MGR" in
+    pacman) pacman -Qq "$1" &>/dev/null ;;
+    apt) dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -qm1 '^install ok installed' ;;
+    dnf | zypper) rpm -q "$1" &>/dev/null ;;
+    apk) [[ -n $(filter_apk_installed "$1") ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# Install the packages from $1 through a single-backend manager and echo the
+# names it could not install (handed to the flatpak fallback / final report).
+# $1: name list, $2: manager label, $3: availability filter function,
+# $4: installed filter function, $5...: the install command.
+# Status lines go to stderr so that stdout stays a clean name list.
+pkg_install_single_backend() {
+  local notfound="$1" label="$2" avail_filter="$3" inst_filter="$4"
+  shift 4
+  local avail notinstalledpkg
+  [[ -z $notfound ]] && { printf '%s' "$notfound"; return 0; }
+
+  avail=$("$avail_filter" "$notfound")
+  if [[ -n $avail ]]; then
+    echo -e "\e[32m\t::Installing via $label: $avail\e[0m" >&2
+    # Intentional word splitting: $avail is a list of package names.
+    # shellcheck disable=SC2086
+    "$@" $avail
+    notinstalledpkg=$(diff_words "$avail" "$("$inst_filter" "$avail")")
+    [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via $label by unknown errors: $notinstalledpkg\e[0m" >&2
+  fi
+
+  printf '%s' "$(diff_words "$notfound" "$avail")"
+}
+
+pkg_install_apt() {
+  pkg_install_single_backend "$1" apt filter_apt filter_apt_installed sudo apt-get install -y
+}
+
+pkg_install_dnf() {
+  pkg_install_single_backend "$1" dnf filter_dnf filter_rpm_installed sudo dnf install -y
+}
+
+pkg_install_zypper() {
+  pkg_install_single_backend "$1" zypper filter_zypper filter_rpm_installed sudo zypper --non-interactive install
+}
+
+pkg_install_apk() {
+  pkg_install_single_backend "$1" apk filter_apk filter_apk_installed sudo apk add
+}
+
+# Install the packages from $1 through the pacman cascade (official repos,
+# then AUR via yay) and echo the names none of them could install.
+# Status lines go to stderr so that stdout stays a clean name list.
+pkg_install_pacman() {
+  local notfound="$1" pacmanpkgs yaypkgs notinstalledpkg
+  [[ -z $notfound ]] && { printf '%s' "$notfound"; return 0; }
+
+  ### pacman
+  pacmanpkgs=$(filter_pacman "$notfound")
+  if [[ -n $pacmanpkgs ]]; then
+    echo -e "\e[32m\t::Installing via pacman: $pacmanpkgs\e[0m" >&2
+    # Intentional word splitting: $pacmanpkgs is a list of package names.
+    # shellcheck disable=SC2086
+    sudo pacman -S --needed --noconfirm $pacmanpkgs
+    notinstalledpkg=$(diff_words "$pacmanpkgs" "$(filter_installed "$pacmanpkgs")")
+    [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via pacman by unknown errors: $notinstalledpkg\e[0m" >&2
+    notfound=$(diff_words "$notfound" "$pacmanpkgs")
+  fi
+
+  ### yay
+  if [[ -n $notfound ]]; then
+    yaypkgs=$(filter_yay "$notfound")
+    if [[ -n $yaypkgs ]]; then
+      echo -e "\e[32m\t::Installing via AUR: $yaypkgs\e[0m" >&2
+      # Intentional word splitting: $yaypkgs is a list of package names.
+      # shellcheck disable=SC2086
+      yay -S --needed --noconfirm $yaypkgs
+      notinstalledpkg=$(diff_words "$yaypkgs" "$(filter_installed "$yaypkgs")")
+      [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via AUR by unknown errors: $notinstalledpkg\e[0m" >&2
+      notfound=$(diff_words "$notfound" "$yaypkgs")
+    fi
+  fi
+
+  printf '%s' "$notfound"
+}
+
+# Install the remaining names from $1 that exist on Flathub and echo the
+# names still missing. No-op when the flatpak CLI is unavailable.
+# Status lines go to stderr so that stdout stays a clean name list.
+pkg_install_flatpak() {
+  local notfound="$1" flatpakpkgs installed_apps notinstalledpkg
+  [[ -z $notfound ]] && { printf '%s' "$notfound"; return 0; }
+  command -v flatpak >/dev/null 2>&1 || { printf '%s' "$notfound"; return 0; }
+
+  flatpakpkgs=$(flatpak remote-ls flathub --app --columns=application 2>/dev/null | grep -Fxf <(printf '%s\n' "$notfound" | tr ' ' '\n') | xargs)
+  if [[ -n $flatpakpkgs ]]; then
+    echo -e "\e[32m\t::Installing via flatpak: $flatpakpkgs\e[0m" >&2
+    # Intentional word splitting: $flatpakpkgs is a list of app IDs.
+    # shellcheck disable=SC2086
+    flatpak install flathub -y --or-update $flatpakpkgs
+    installed_apps=$(flatpak list --app --columns=application 2>/dev/null)
+    notinstalledpkg=$(diff_words "$flatpakpkgs" "$installed_apps")
+    [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via flatpak by unknown errors: $notinstalledpkg\e[0m" >&2
+    notfound=$(diff_words "$notfound" "$flatpakpkgs")
+  fi
+
+  printf '%s' "$notfound"
+}
+
 pkg_install() {
-  local notfound="$1"
-  local pacmanpkgs yaypkgs flatpakpkgs installed_apps notinstalledpkg
+  # Accepts one space-separated list or multiple words (joined by "$*").
+  local notfound="$*"
   [[ -z $notfound ]] && return 0
 
   # Resolve canonical names (packages.json keys) to the names used by the
@@ -100,51 +270,23 @@ pkg_install() {
 
   echo -e "\e[32mInstalling packages:\e[0m"
 
-  if [[ $PKG_MGR == "pacman" ]]; then
-    ### pacman
-    pacmanpkgs=$(filter_pacman "$notfound")
-    if [[ -n $pacmanpkgs ]]; then
-      echo -e "\e[32m\t::Installing via pacman: $pacmanpkgs\e[0m"
-      # Intentional word splitting: $pacmanpkgs is a list of package names.
-      # shellcheck disable=SC2086
-      sudo pacman -S --needed --noconfirm $pacmanpkgs
-      notinstalledpkg=$(diff_words "$pacmanpkgs" "$(filter_installed "$pacmanpkgs")")
-      [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via pacman by unknown errors: $notinstalledpkg\e[0m"
-      notfound=$(diff_words "$notfound" "$pacmanpkgs")
-    fi
+  case "$PKG_MGR" in
+    pacman) notfound=$(pkg_install_pacman "$notfound") ;;
+    apt) notfound=$(pkg_install_apt "$notfound") ;;
+    dnf) notfound=$(pkg_install_dnf "$notfound") ;;
+    zypper) notfound=$(pkg_install_zypper "$notfound") ;;
+    apk) notfound=$(pkg_install_apk "$notfound") ;;
+    *)
+      echo -e "\e[31mUnsupported package manager: '$PKG_MGR'\e[0m" >&2
+      return 1
+      ;;
+  esac
 
-    ### yay
-    if [[ -n $notfound ]]; then
-      yaypkgs=$(filter_yay "$notfound")
-      if [[ -n $yaypkgs ]]; then
-        echo -e "\e[32m\t::Installing via AUR: $yaypkgs\e[0m"
-        # Intentional word splitting: $yaypkgs is a list of package names.
-        # shellcheck disable=SC2086
-        yay -S --needed --noconfirm $yaypkgs
-        notinstalledpkg=$(diff_words "$yaypkgs" "$(filter_installed "$yaypkgs")")
-        [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via AUR by unknown errors: $notinstalledpkg\e[0m"
-        notfound=$(diff_words "$notfound" "$yaypkgs")
-      fi
-    fi
+  # Flatpak fallback for whatever the native manager could not install.
+  notfound=$(pkg_install_flatpak "$notfound")
 
-    ### flatpak
-    if [[ -n $notfound ]]; then
-      flatpakpkgs=$(flatpak remote-ls flathub --app --columns=application 2>/dev/null | grep -Fxf <(printf '%s\n' "$notfound" | tr ' ' '\n') | xargs)
-      if [[ -n $flatpakpkgs ]]; then
-        echo -e "\e[32m\t::Installing via flatpak: $flatpakpkgs\e[0m"
-        # Intentional word splitting: $flatpakpkgs is a list of app IDs.
-        # shellcheck disable=SC2086
-        flatpak install flathub -y --or-update $flatpakpkgs
-        installed_apps=$(flatpak list --app --columns=application 2>/dev/null)
-        notinstalledpkg=$(diff_words "$flatpakpkgs" "$installed_apps")
-        [[ -n $notinstalledpkg ]] && echo -e "\e[31m\t::Not installing via flatpak by unknown errors: $notinstalledpkg\e[0m"
-        notfound=$(diff_words "$notfound" "$flatpakpkgs")
-      fi
-    fi
-
-    if [[ -n $notfound ]]; then
-      echo -e "\e[31m\t::Not found at all: $notfound\e[0m"
-    fi
+  if [[ -n $notfound ]]; then
+    echo -e "\e[31m\t::Not found at all: $notfound\e[0m"
   fi
 }
 
@@ -164,7 +306,7 @@ pkg_install_json() {
     # Hooks are keyed by the canonical name; the installed package (if any)
     # carries the distribution-specific one.
     installed_name=$(resolve_pkg_name "$name")
-    if ! pacman -Qq "$installed_name" &>/dev/null && ! grep -qxF "$installed_name" <<<"$flatpaks"; then
+    if ! pkg_is_installed "$installed_name" && ! grep -qxF "$installed_name" <<<"$flatpaks"; then
       echo -e "\e[33m\t::Skip hook for $name (not installed)\e[0m"
       continue
     fi
