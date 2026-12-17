@@ -7,9 +7,14 @@
 status_start
 if [[ $PKG_MGR == "pacman" ]]; then
   ### pacman theming
-  sudo grep "Color" /etc/pacman.conf 2>&1 >/dev/null && sudo sed -i '/Color/d' /etc/pacman.conf
-  sudo grep "ILoveCandy" /etc/pacman.conf 2>&1 >/dev/null && sudo sed -i '/ILoveCandy/d' /etc/pacman.conf
-  sudo sed -i '/^\[options\]$/a Color\nILoveCandy' /etc/pacman.conf
+  # Anchored deletes: only exact Color/ILoveCandy option lines (commented or
+  # not) are removed, then both are re-added under [options] — idempotent.
+  sudo sed -i -E '/^#?(Color|ILoveCandy)[[:space:]]*$/d' /etc/pacman.conf
+  if sudo grep -q '^\[options\]' /etc/pacman.conf; then
+    sudo sed -i '/^\[options\]$/a Color\nILoveCandy' /etc/pacman.conf
+  else
+    echo "Warning: [options] section not found in /etc/pacman.conf, skipping theming"
+  fi
   ### reflector
   status "Installing reflector and choosing best mirrors"
   echo "Installing reflector..."
@@ -32,9 +37,6 @@ if [[ $PKG_MGR == "pacman" ]]; then
     echo "[multilib]" | sudo tee -a /etc/pacman.conf > /dev/null
     echo "Include = /etc/pacman.d/mirrorlist" | sudo tee -a /etc/pacman.conf > /dev/null
   fi;
-  status "Updating pacman databases"
-  echo "Updating pacman databases..."
-  sudo pacman -Sy --noconfirm
   ### yay install
   status "Installing AUR helper yay"
   echo "Installing yay..."
@@ -52,7 +54,7 @@ if [[ $PKG_MGR == "pacman" ]]; then
   status "Installing flatpak"
   echo "Installing flatpak..."
   sudo pacman -S --needed --noconfirm flatpak
-  flatpak remote-add --if-not-exists flathub https://flathub.org
+  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
   ### xdg
   status "Installing xdg menu"
   echo "Installing xdg menu..."
