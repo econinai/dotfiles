@@ -88,6 +88,23 @@ work.
   `run_onchange_04` (new `set_grub_var` helper: anchored in-place replace or
   append; commented defaults untouched), `grub.tmpl` (`grub_add_params` was
   already anchored/idempotent — unchanged except `read -ra`).
+- [ ] **Verify package names against the real distro repositories**: go
+  through every `.assets/packages.json` key and check the actual package
+  names in each supported distribution (pacman repos + AUR, apt, dnf,
+  zypper, apk). Fix mismatches: AUR-only packages should be replaced with
+  an eget install (`github` field pointing at the upstream repo) where the
+  upstream ships GitHub release binaries; packages that exist in a distro's
+  repos under a different name (no AUR involved) get `name_overrides` for
+  the affected distros.
+- [ ] **Installation summary tree**: after a full install, print a summary
+  of what installed and what failed as a tree in the style of `eza --tree`:
+  top-level nodes are the run scripts that executed (e.g. `run_once_00`,
+  `run_onchange_03`) with their overall status, child nodes are the
+  individual packages/steps. Successful items: green `[x]` prefix and a
+  `| installed` suffix; failed ones: red `[ ]` prefix and `| not installed`
+  suffix. The run_* scripts execute as separate processes, so results need
+  aggregating (e.g. via a per-run state file) and the tree printed once at
+  the end.
 
 ## Code review findings (added by agent)
 
