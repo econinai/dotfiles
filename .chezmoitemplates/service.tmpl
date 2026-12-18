@@ -1,3 +1,14 @@
+# Init system detection, split into small helpers so the test suite can
+# override them deterministically; each returns 0 when that init system is
+# the one in use. The unit existence checks work the same way.
+_svc_has_systemd()  { command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; }
+_svc_has_openrc()   { command -v rc-update >/dev/null 2>&1; }
+_svc_has_runit()    { [ -d /etc/sv ] && [ -d /var/service ]; }
+_svc_has_sysvinit() { [ -d /etc/init.d ] && command -v service >/dev/null 2>&1; }
+_svc_openrc_unit()  { [ -f "/etc/init.d/$1" ]; }
+_svc_runit_unit()   { [ -d "/etc/sv/$1" ]; }
+_svc_sysv_unit()    { [ -f "/etc/init.d/$1" ]; }
+
 manage_service() {
     local service_name="$1"
     local action="$2"
@@ -5,14 +16,14 @@ manage_service() {
     # daemon-reload does not operate on any unit — special-case it so callers
     # don't have to pass a dummy service name.
     if [ "$action" = "daemon-reload" ]; then
-        if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+        if _svc_has_systemd; then
             sudo systemctl daemon-reload
         fi
         return 0
     fi
 
     #SYSTEMD
-    if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    if _svc_has_systemd; then
       if ! systemctl cat "$service_name" >/dev/null 2>&1; then
         echo -e "\e[33mWarning: unit '$service_name' not found, skipping '$action'\e[0m"
         return 1
@@ -28,8 +39,8 @@ manage_service() {
       esac
 
     #OpenRC
-    elif command -v rc-update >/dev/null 2>&1; then
-      if [ -f "/etc/init.d/$service_name" ]; then
+    elif _svc_has_openrc; then
+      if _svc_openrc_unit "$service_name"; then
         if [ "$action" = "enable" ] || [ "$action" = "enable-now" ]; then
           sudo rc-update add "$service_name" default
         elif [ "$action" = "disable" ] || [ "$action" = "disable-now" ]; then
@@ -45,8 +56,8 @@ manage_service() {
       fi
 
     #RUNIT
-    elif [ -d /etc/sv ] && [ -d /var/service ]; then
-      if [ -d "/etc/sv/$service_name" ]; then
+    elif _svc_has_runit; then
+      if _svc_runit_unit "$service_name"; then
         if [ "$action" = "disable" ] || [ "$action" = "disable-now" ]; then
           sudo rm -f "/var/service/$service_name"
         fi
@@ -63,8 +74,8 @@ manage_service() {
       fi
 
     #SysVinit
-    elif [ -d /etc/init.d ] && command -v service >/dev/null 2>&1; then
-      if [ -f "/etc/init.d/$service_name" ]; then
+    elif _svc_has_sysvinit; then
+      if _svc_sysv_unit "$service_name"; then
         if [ "$action" = "enable" ] || [ "$action" = "enable-now" ]; then
           if command -v update-rc.d >/dev/null 2>&1; then sudo update-rc.d "$service_name" defaults
           elif command -v chkconfig >/dev/null 2>&1; then sudo chkconfig "$service_name" on; fi

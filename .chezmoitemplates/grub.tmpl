@@ -1,5 +1,8 @@
 grub_add_params() {
-    local file=/etc/default/grub
+    # Usage: grub_add_params "<params>" [grub-default-file]
+    # (the file argument exists for testing; production callers pass only
+    # the params and get /etc/default/grub).
+    local file="${2:-/etc/default/grub}"
     local params=$1
 
     if [[ -z $params ]]; then

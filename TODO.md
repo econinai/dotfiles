@@ -203,11 +203,27 @@ work.
   `pacman -Sy archlinux-keyring` step after reflector and completed by the
   final `-Syu`). The keyring-only `-Sy` is kept deliberately (signature
   verification after a mirror change).
-- [ ] **No automated tests**: partially done — `tests/pkg-install/run-tests.sh`
-  now covers all `pkg_install` manager branches, the eget/install-method
-  paths and the installation-summary helpers with stubbed package-manager
-  commands (95 checks). Remaining: bats tests for the other
-  templates/helpers (`bats tests/` is anticipated by AGENTS.md).
+- [x] **Automated tests** — done. Two suites cover the templates/helpers:
+  - `tests/pkg-install/run-tests.sh` (95 checks): all `pkg_install` manager
+    branches (pacman/apt/dnf/zypper/apk + flatpak fallback), the eget /
+    install-method paths, and the installation-summary helpers, with stubbed
+    package-manager commands.
+  - `tests/templates/` (bats, 63 checks): `test_service.bats` covers all
+    four `manage_service` init-system branches, the action mappings,
+    daemon-reload, unit-missing and unknown-action handling;
+    `test_grub.bats` covers `grub_add_params` (add/replace/idempotency,
+    backups, quoting, sed-safe values, error paths) and the `update_grub`
+    dispatch per distro (the Fedora paths run inside bwrap with a fake
+    /boot, so they are deterministic); `test_statusbar.bats` covers the
+    status-line state machine and escape sequences (stubbed `tput`);
+    `test_sudo.bats` covers the once-per-run prompt and the keep-alive
+    (reuse, stale-PID replacement, detached start, self-termination).
+  Run both with `bats -r tests/` and `tests/pkg-install/run-tests.sh`.
+  To make the templates testable without changing behavior, the init
+  detection in `service.tmpl` moved into overridable `_svc_has_*` /
+  `_svc_*_unit` helpers, and `grub_add_params` accepts an optional file
+  argument (default `/etc/default/grub`). All suites pass on this machine;
+  the bats tests skip the bwrap-based ones without bwrap.
 
 ## Verified — no action needed
 

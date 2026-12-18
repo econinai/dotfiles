@@ -45,7 +45,7 @@ prefixes**:
 | `dot_local/` | Per-user files under `~/.local/`: `bin/flatpak-grant-access` (grants Flatpak filesystem access to selected paths) and `share/kio/servicemenus/grant-flatpak-access.desktop.tmpl` (the Dolphin context-menu entry that calls it). |
 | `dot_git-prompt.sh` | Git prompt for bash. |
 | `run_once_NN-*.sh.tmpl`, `run_onchange_NN-*.sh.tmpl` | System scripts (see below). |
-| `tests/` | Repo-only test suites (never applied to `$HOME`). `tests/pkg-install/run-tests.sh` exercises all `pkg_install` manager branches with stubbed package-manager commands, plus the summary helpers — run it after changing `.chezmoitemplates/pkg_install.tmpl` or `.chezmoitemplates/summary.tmpl`. |
+| `tests/` | Repo-only test suites (never applied to `$HOME`). `tests/pkg-install/run-tests.sh` exercises all `pkg_install` manager branches with stubbed package-manager commands, plus the summary helpers — run it after changing `.chezmoitemplates/pkg_install.tmpl` or `.chezmoitemplates/summary.tmpl`. `tests/templates/` holds bats suites (`test_service.bats`, `test_grub.bats`, `test_statusbar.bats`, `test_sudo.bats`) covering the remaining `.chezmoitemplates` templates with stubbed commands — run with `bats -r tests/`. |
 
 ## Apply scripts (numbered order)
 
@@ -194,7 +194,8 @@ object with the following fields:
   `start`, `restart`, `disable`, `disable-now`, `daemon-reload`; supports
   systemd, OpenRC, runit, and SysVinit. On systemd a missing unit is
   reported as a warning instead of a noisy failure; `daemon-reload` ignores
-  the name argument.
+  the name argument. The init system detection lives in small `_svc_has_*`
+  / `_svc_*_unit` helpers so the bats suite can override it per test.
 - **`status "<text>"`**, `status_start`, `status_stop` — a status line in the
   last row of the terminal.
 - **`summary_begin <name>`**, **`summary_step <ok|fail> <text>`**,
@@ -202,8 +203,10 @@ object with the following fields:
   results into a state file and print them as a tree once at the end
   (see "Installation summary" above); `summary_record` in `pkg_install.tmpl`
   is the guarded wrapper `pkg_install` uses to record package results.
-- **`grub_add_params "<params>"`**, `update_grub` — idempotently adds
-  parameters to `GRUB_CMDLINE_LINUX_DEFAULT` and regenerates the config.
+- **`grub_add_params "<params>" [file]`**, `update_grub` — idempotently adds
+  parameters to `GRUB_CMDLINE_LINUX_DEFAULT` (defaulting to
+  `/etc/default/grub`; the optional file argument exists for testing) and
+  regenerates the config.
 - `sudo.tmpl` — exits with an error when run as root (`EUID == 0`), asks for
   the password once per chezmoi run, and starts a detached keep-alive
   process (refreshes the sudo timestamp every 45 s, self-terminates after
@@ -239,7 +242,10 @@ object with the following fields:
   `.chezmoitemplates/summary.tmpl`, run
   `tests/pkg-install/run-tests.sh` (stubbed package-manager tests for all
   manager branches, plus the summary helpers).
-- If tests are available (`bats tests/` or `./scripts/test-in-vm.sh`),
+- After every edit to another `.chezmoitemplates` template
+  (`service.tmpl`, `grub.tmpl`, `statusbar.tmpl`, `sudo.tmpl`), run
+  `bats -r tests/` (stubbed template tests).
+- If tests are available (`bats -r tests/` or `./scripts/test-in-vm.sh`),
   run them before finishing the task.
 - Always track progress in the `TODO.md` file. After a context compaction,
   the first thing to do is read `TODO.md` and check `git status` before
