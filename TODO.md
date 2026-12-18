@@ -125,15 +125,31 @@ work.
   Validation: `jq` parse OK, `chezmoi execute-template` renders 121
   `PKG_NAME_OVERRIDES` exports, rendered `run_onchange_03` shellcheck-clean,
   `tests/pkg-install/run-tests.sh` 62/62.
-- [ ] **Installation summary tree**: after a full install, print a summary
-  of what installed and what failed as a tree in the style of `eza --tree`:
-  top-level nodes are the run scripts that executed (e.g. `run_once_00`,
-  `run_onchange_03`) with their overall status, child nodes are the
-  individual packages/steps. Successful items: green `[x]` prefix and a
-  `| installed` suffix; failed ones: red `[ ]` prefix and `| not installed`
-  suffix. The run_* scripts execute as separate processes, so results need
-  aggregating (e.g. via a per-run state file) and the tree printed once at
-  the end.
+- [x] **Installation summary tree** — done. `run_*` scripts record their
+  results into a per-apply state file
+  (`${XDG_STATE_HOME:-~/.local/state}/chezmoi-summary/<ppid>-<starttime>/`,
+  one directory per chezmoi invocation keyed by the parent PID plus start
+  time; sessions older than three days are garbage-collected), and
+  `run_99-summary` (always the last `run_*` script) prints the aggregated
+  tree once at the end in `eza --tree` style: top-level nodes are the run
+  scripts that executed (in execution order) with their overall status,
+  children the individual packages/steps; successful items are green
+  `[x]` + `| installed`, failed ones red `[ ]` + `| not installed` (colors
+  only on a TTY). New `.chezmoitemplates/summary.tmpl` provides
+  `summary_begin`/`summary_step`/`summary_print`; the EXIT trap installed
+  by `summary_begin` records the script status (fail on non-zero exit or
+  any failed item), chains the pre-existing EXIT trap (the statusbar
+  cleanup from `status_start`) and forces the exit code to 0, so a failing
+  script no longer aborts chezmoi before the summary is printed —
+  `run_99-summary` propagates the failure as its exit code instead, so
+  `chezmoi apply` still reports failure. `pkg_install`/`pkg_install_json`
+  record every package (and failed post_install hooks) automatically via
+  the new `summary_record` wrapper (no-op without `summary.tmpl`); the
+  other run scripts record their non-package steps explicitly. All five
+  run scripts wired; verified with the stubbed test suite (95/95, including
+  33 new summary checks: state files, trap chaining, forced exit code,
+  tree rendering/exit codes, GC, pkg_install integration) and an isolated
+  `chezmoi apply` end-to-end run with the real `run_99-summary`.
 
 ## Code review findings (added by agent)
 
@@ -188,10 +204,10 @@ work.
   final `-Syu`). The keyring-only `-Sy` is kept deliberately (signature
   verification after a mirror change).
 - [ ] **No automated tests**: partially done — `tests/pkg-install/run-tests.sh`
-  now covers all `pkg_install` manager branches plus the eget/install-method
-  paths with stubbed package-manager commands (62 checks). Remaining: bats
-  tests for the other templates/helpers (`bats tests/` is anticipated by
-  AGENTS.md).
+  now covers all `pkg_install` manager branches, the eget/install-method
+  paths and the installation-summary helpers with stubbed package-manager
+  commands (95 checks). Remaining: bats tests for the other
+  templates/helpers (`bats tests/` is anticipated by AGENTS.md).
 
 ## Verified — no action needed
 

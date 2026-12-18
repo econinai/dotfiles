@@ -5,8 +5,10 @@
 {{ template "pkg_install.tmpl" . }}
 {{ template "grub.tmpl" . }}
 {{ template "service.tmpl" . }}
+{{ template "summary.tmpl" . }}
 
 status_start
+summary_begin run_once_01
 
 VIDEODEVICES=()
 while IFS= read -r line; do
@@ -42,6 +44,7 @@ done
 if [ "$NEEDS_NVIDIA_KMS" = true ]; then
     status "Making initramfs for nvidia driver"
 	echo "Making initramfs..."
+    initramfs_ok=false
     if command -v mkinitcpio &> /dev/null; then
         # Anchored, idempotent replace of the MODULES line (also uncomments a
         # commented-out `#MODULES=()`); never touches any other line.
@@ -49,20 +52,32 @@ if [ "$NEEDS_NVIDIA_KMS" = true ]; then
         if ! grep -q '^MODULES=(.*nvidia' /etc/mkinitcpio.conf; then
             echo "Warning: failed to add nvidia modules to the MODULES line of /etc/mkinitcpio.conf"
         fi
-        sudo mkinitcpio -P
+        sudo mkinitcpio -P && initramfs_ok=true
     elif command -v update-initramfs &> /dev/null; then
-        sudo update-initramfs -u -k all
+        sudo update-initramfs -u -k all && initramfs_ok=true
     elif command -v dracut &> /dev/null; then
         echo 'force_drivers+=" nvidia nvidia_modeset nvidia_uvm nvidia_drm "' | sudo tee /etc/dracut.conf.d/nvidia.conf > /dev/null
-        sudo dracut --force --regenerate-all
+        sudo dracut --force --regenerate-all && initramfs_ok=true
     else
         echo "Warning: not found initramfs."
     fi
-    manage_service "nvidia-suspend" "enable"
-    manage_service "nvidia-hibernate" "enable"
-    manage_service "nvidia-resume" "enable"
-	grub_add_params "nvidia.NVreg_PreserveVideoMemoryAllocations=1"
-	update_grub
+    if [[ $initramfs_ok == true ]]; then
+        summary_step ok "nvidia modules in initramfs"
+    else
+        summary_step fail "nvidia modules in initramfs"
+    fi
+    if manage_service "nvidia-suspend" "enable" &&
+       manage_service "nvidia-hibernate" "enable" &&
+       manage_service "nvidia-resume" "enable"; then
+        summary_step ok "nvidia power services"
+    else
+        summary_step fail "nvidia power services"
+    fi
+	if grub_add_params "nvidia.NVreg_PreserveVideoMemoryAllocations=1" && update_grub; then
+		summary_step ok "nvidia GRUB parameter"
+	else
+		summary_step fail "nvidia GRUB parameter"
+	fi
 fi
 
 status_stop

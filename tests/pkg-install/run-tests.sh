@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Orchestration tests for the pkg_install branches (pacman/apt/dnf/zypper/apk
-# + the flatpak fallback) using stubbed package-manager commands.
+# + the flatpak fallback) using stubbed package-manager commands, plus the
+# installation-summary helpers of .chezmoitemplates/summary.tmpl (state
+# aggregation across run scripts, tree rendering, failure propagation).
 #
-# Run after every change to .chezmoitemplates/pkg_install.tmpl:
+# Run after every change to .chezmoitemplates/pkg_install.tmpl or
+# .chezmoitemplates/summary.tmpl:
 #   tests/pkg-install/run-tests.sh
 #
 # The stubs simulate repo/AUR/flatpak contents and installed state in a
@@ -14,10 +17,15 @@ WORK="$(mktemp -d)"
 STUBS="$WORK/stubs"
 STATE="$WORK/state"
 FUNCS="$WORK/pkgfuncs.sh"
+SUMMARY_FUNCS="$WORK/summaryfuncs.sh"
+SUMMARY_STATE="$WORK/summary-state"
 mkdir -p "$STUBS" "$STATE"
 # Keep the workdir around when a check fails, for debugging; always clean on success.
 trap 'if [[ ${FAIL:-0} -gt 0 ]]; then echo "workdir kept for debugging: $WORK" >&2; else rm -rf "$WORK"; fi' EXIT
 export WORK
+# The summary preambles below are expanded by the inner test shell, so the
+# paths they reference must be exported (like WORK).
+export SUMMARY_FUNCS SUMMARY_STATE
 
 PASS=0; FAIL=0
 
@@ -25,6 +33,8 @@ PASS=0; FAIL=0
 # includes resolve regardless of the caller's cwd.
 (cd "$REPO_ROOT" && chezmoi execute-template '{{ template "pkg_install.tmpl" . }}') > "$FUNCS" \
   || { echo "failed to render pkg_install.tmpl" >&2; exit 1; }
+(cd "$REPO_ROOT" && chezmoi execute-template '{{ template "summary.tmpl" . }}') > "$SUMMARY_FUNCS" \
+  || { echo "failed to render summary.tmpl" >&2; exit 1; }
 
 # --- stub helpers ------------------------------------------------------------
 
@@ -361,6 +371,32 @@ run_json_case() { # $1: scenario dir, $2: forced PKG_MGR, $3: bash preamble
   echo $? > "$WORK/case.rc"
 }
 
+# Simulated run script for the summary tests: sources summary.tmpl, starts
+# recording as "$1", records the remaining <status> <text> argument pairs and
+# exits (like a real run_* script, which is a separate process).
+cat > "$WORK/sim_run.sh" <<'EOF'
+#!/usr/bin/env bash
+source "$SUMMARY_FUNCS_PATH"
+summary_begin "$1"
+shift
+while [[ $# -ge 2 ]]; do summary_step "$1" "$2"; shift 2; done
+exit "${SIM_RUN_RC:-0}"
+EOF
+chmod +x "$WORK/sim_run.sh"
+
+# Simulated printer: the run_99-summary role — prints the session tree.
+cat > "$WORK/sim_print.sh" <<'EOF'
+#!/usr/bin/env bash
+source "$SUMMARY_FUNCS_PATH"
+summary_print
+EOF
+chmod +x "$WORK/sim_print.sh"
+
+# Echoes the session directory of the current (single) summary session.
+summary_session_dir() {
+  find "$SUMMARY_STATE/chezmoi-summary" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1
+}
+
 # --- scenarios ----------------------------------------------------------------
 
 build_stubs
@@ -589,6 +625,176 @@ check "bootstrap: installed binary runs" $st
 grep -q 'releases/latest' "$STATE/calls.log"; check "bootstrap: latest release queried" $?
 grep -q 'eget-.*\.tar\.gz' "$STATE/calls.log"; check "bootstrap: release tarball downloaded" $?
 ! grep -q 'Bootstrapping eget via AUR' "$WORK/case.err"; check "bootstrap: no AUR attempt on non-pacman" $?
+
+# --- installation summary (summary.tmpl) ------------------------------------
+
+export SUMMARY_FUNCS_PATH="$SUMMARY_FUNCS"
+
+# 21. summary_begin records the script in order and its steps; a failed item
+#     marks the script failed even when the script itself exits 0.
+rm -rf "$SUMMARY_STATE"
+XDG_STATE_HOME="$SUMMARY_STATE" bash -c "
+  source '$SUMMARY_FUNCS'
+  summary_begin run_once_00
+  summary_step ok reflector
+  summary_step fail yay
+" > "$WORK/case.out" 2> "$WORK/case.err"
+sdir=$(summary_session_dir)
+grep -qxF run_once_00 "$sdir/order"; check "summary: order file records the script" $?
+grep -qxF "$(printf 'ok\treflector')" "$sdir/run_once_00.steps"; check "summary: ok step recorded" $?
+grep -qxF "$(printf 'fail\tyay')" "$sdir/run_once_00.steps"; check "summary: fail step recorded" $?
+[[ $(<"$sdir/run_once_00.status") == fail ]]; st=$?
+check "summary: failed item marks the script failed" $st
+
+# 22. the EXIT trap forces the exit code to 0 (chezmoi must not abort before
+#     the summary is printed) and a non-zero exit marks the script failed.
+rm -rf "$SUMMARY_STATE"
+XDG_STATE_HOME="$SUMMARY_STATE" bash -c "
+  source '$SUMMARY_FUNCS'
+  summary_begin run_once_01
+  summary_step ok thing
+  exit 3
+" > /dev/null 2>&1
+rc=$?
+[[ $rc -eq 0 ]]; st=$?
+check "summary: exit code forced to 0" $st
+sdir=$(summary_session_dir)
+[[ $(<"$sdir/run_once_01.status") == fail ]]; st=$?
+check "summary: non-zero exit marks the script failed" $st
+
+# 23. an EXIT trap installed before summary_begin (e.g. the statusbar
+#     cleanup) is chained and still runs.
+rm -rf "$SUMMARY_STATE"
+XDG_STATE_HOME="$SUMMARY_STATE" bash -c "
+  source '$SUMMARY_FUNCS'
+  trap 'echo CHAINED_TRAP_RAN' EXIT
+  summary_begin run_once_02
+" > "$WORK/case.out" 2>&1
+grep -q CHAINED_TRAP_RAN "$WORK/case.out"; check "summary: pre-existing EXIT trap chained" $?
+
+# 24. summary_step without summary_begin is a silent no-op (no state written).
+rm -rf "$SUMMARY_STATE"
+XDG_STATE_HOME="$SUMMARY_STATE" bash -c "
+  source '$SUMMARY_FUNCS'
+  summary_step ok orphan
+" > "$WORK/case.out" 2>&1
+rc=$?
+[[ $rc -eq 0 && ! -d "$SUMMARY_STATE/chezmoi-summary" ]]; st=$?
+check "summary: step without begin is a no-op" $st
+
+# 25. an invalid step status is rejected with an error.
+rm -rf "$SUMMARY_STATE"
+XDG_STATE_HOME="$SUMMARY_STATE" bash -c "
+  source '$SUMMARY_FUNCS'
+  summary_begin run_once_00
+  summary_step bogus text
+" > "$WORK/case.out" 2> "$WORK/case.err"
+grep -q "invalid status 'bogus'" "$WORK/case.err"; check "summary: invalid status rejected" $?
+
+# 26. the tree renders scripts as top-level nodes and items as children,
+#     returns 1 on any failure, and deletes the session afterwards.
+rm -rf "$SUMMARY_STATE"
+XDG_STATE_HOME="$SUMMARY_STATE" bash "$WORK/sim_run.sh" run_once_00 ok reflector ok yay
+XDG_STATE_HOME="$SUMMARY_STATE" bash "$WORK/sim_run.sh" run_onchange_03 ok neovim fail foobar
+XDG_STATE_HOME="$SUMMARY_STATE" bash "$WORK/sim_print.sh" > "$WORK/case.out" 2>&1
+rc=$?
+[[ $rc -eq 1 ]]; st=$?
+check "summary: print returns 1 on failure" $st
+grep -qxF 'Installation summary:' "$WORK/case.out"; check "summary: header printed" $?
+grep -qxF '├── [x] run_once_00 | installed' "$WORK/case.out"; check "summary: ok script node" $?
+grep -qxF '│   ├── [x] reflector | installed' "$WORK/case.out"; check "summary: ok child node" $?
+grep -qxF '│   └── [x] yay | installed' "$WORK/case.out"; check "summary: last child connector" $?
+grep -qxF '└── [ ] run_onchange_03 | not installed' "$WORK/case.out"; check "summary: failed script node" $?
+grep -qxF '    ├── [x] neovim | installed' "$WORK/case.out"; check "summary: child indent under last script" $?
+grep -qxF '    └── [ ] foobar | not installed' "$WORK/case.out"; check "summary: failed child node" $?
+[[ -z $(find "$SUMMARY_STATE/chezmoi-summary" -mindepth 1 -type d 2>/dev/null) ]]; st=$?
+check "summary: session deleted after print" $st
+
+# 27. an all-success session prints without failures and returns 0.
+rm -rf "$SUMMARY_STATE"
+XDG_STATE_HOME="$SUMMARY_STATE" bash "$WORK/sim_run.sh" run_once_00 ok reflector
+XDG_STATE_HOME="$SUMMARY_STATE" bash "$WORK/sim_print.sh" > "$WORK/case.out" 2>&1
+rc=$?
+[[ $rc -eq 0 ]] && ! grep -q 'not installed' "$WORK/case.out"; st=$?
+check "summary: success session rc=0" $st
+
+# 28. printing without a session (e.g. a no-op apply) is silent.
+rm -rf "$SUMMARY_STATE"
+XDG_STATE_HOME="$SUMMARY_STATE" bash "$WORK/sim_print.sh" > "$WORK/case.out" 2>&1
+rc=$?
+[[ $rc -eq 0 && ! -s "$WORK/case.out" ]]; st=$?
+check "summary: no session prints nothing" $st
+
+# 29. session directories older than three days are garbage-collected.
+rm -rf "$SUMMARY_STATE"
+mkdir -p "$SUMMARY_STATE/chezmoi-summary/12345-stale"
+touch -d '3 days ago' "$SUMMARY_STATE/chezmoi-summary/12345-stale"
+XDG_STATE_HOME="$SUMMARY_STATE" bash "$WORK/sim_run.sh" run_once_00 ok thing > /dev/null 2>&1
+[[ ! -d "$SUMMARY_STATE/chezmoi-summary/12345-stale" && -n $(summary_session_dir) ]]; st=$?
+check "summary: stale sessions collected" $st
+
+# 30. pkg_install records the per-package results in the summary.
+reset_state
+echo auronly > "$STATE/aur_list"
+echo ghostapp > "$STATE/flatpak_list"
+rm -rf "$SUMMARY_STATE"
+# shellcheck disable=SC2016  # the preamble is expanded by the inner shell
+run_case pacman pacman '
+  export XDG_STATE_HOME="$SUMMARY_STATE"
+  source "$SUMMARY_FUNCS"
+  summary_begin run_onchange_03
+' curl wget auronly ghostapp missingpkg
+sdir=$(summary_session_dir)
+grep -qxF "$(printf 'ok\tcurl')" "$sdir/run_onchange_03.steps"; check "summary: repo package recorded ok" $?
+grep -qxF "$(printf 'ok\twget')" "$sdir/run_onchange_03.steps"; check "summary: second package recorded ok" $?
+grep -qxF "$(printf 'ok\tauronly')" "$sdir/run_onchange_03.steps"; check "summary: AUR package recorded ok" $?
+grep -qxF "$(printf 'ok\tghostapp')" "$sdir/run_onchange_03.steps"; check "summary: flatpak package recorded ok" $?
+grep -qxF "$(printf 'fail\tmissingpkg')" "$sdir/run_onchange_03.steps"; check "summary: missing package recorded fail" $?
+[[ $(<"$sdir/run_onchange_03.status") == fail ]]; st=$?
+check "summary: failed package marks the script failed" $st
+
+# 31. pkg_install_json records declared-method packages and hook failures.
+reset_state
+rm -rf "$SUMMARY_STATE" "$WORK/egetbin3"
+# shellcheck disable=SC2016  # the preamble is expanded by the inner shell
+run_json_case pacman pacman '
+  export XDG_STATE_HOME="$SUMMARY_STATE"
+  source "$SUMMARY_FUNCS"
+  summary_begin run_onchange_03
+  declare -a PKG_NAMES=(toolx curl)
+  EGET_BIN_DIR="$WORK/egetbin3"
+  PKG_GITHUB[toolx]="owner/toolx"
+  PKG_HOOKS[curl]="exit 1"
+'
+sdir=$(summary_session_dir)
+grep -qxF "$(printf 'ok\tcurl')" "$sdir/run_onchange_03.steps"; check "summary: json batch package recorded ok" $?
+grep -qxF "$(printf 'ok\ttoolx')" "$sdir/run_onchange_03.steps"; check "summary: json declared package recorded ok" $?
+grep -qxF "$(printf 'fail\tpost-install hook: curl')" "$sdir/run_onchange_03.steps"; check "summary: failed hook recorded fail" $?
+
+# 32. an unsupported package manager records every name as failed.
+reset_state
+rm -rf "$SUMMARY_STATE"
+# shellcheck disable=SC2016  # the preamble is expanded by the inner shell
+run_case common "" '
+  export XDG_STATE_HOME="$SUMMARY_STATE"
+  source "$SUMMARY_FUNCS"
+  summary_begin run_once_00
+' curl
+sdir=$(summary_session_dir)
+grep -qxF "$(printf 'fail\tcurl')" "$sdir/run_once_00.steps"; check "summary: unsupported manager records fail" $?
+
+# 33. pkg_install with summary.tmpl loaded but no summary_begin writes no
+#     state (and installs normally).
+reset_state
+rm -rf "$SUMMARY_STATE"
+# shellcheck disable=SC2016  # the preamble is expanded by the inner shell
+run_case pacman pacman '
+  export XDG_STATE_HOME="$SUMMARY_STATE"
+  source "$SUMMARY_FUNCS"
+' curl
+[[ ! -e "$SUMMARY_STATE/chezmoi-summary" ]]; st=$?
+check "summary: pkg_install without begin writes nothing" $st
+grep -qxF curl "$STATE/installed"; check "summary: install still happens without begin" $?
 
 echo
 echo "PASS=$PASS FAIL=$FAIL"

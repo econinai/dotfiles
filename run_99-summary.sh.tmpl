@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+{{ template "summary.tmpl" . }}
+
+# Print the installation summary collected from the run scripts of this
+# chezmoi apply (one tree, eza --tree style) and remove its state. Runs
+# last (run_ scripts execute after run_once_/run_onchange_ scripts, in
+# numeric order). Exits non-zero when any script or package failed, so
+# `chezmoi apply` still reports the failure.
+summary_print
+exit $?

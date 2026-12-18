@@ -4,12 +4,14 @@
 {{ template "sudo.tmpl" . }}
 {{ template "pkg_install.tmpl" . }}
 {{ template "grub.tmpl" . }}
+{{ template "summary.tmpl" . }}
 
 # {{ include ".assets/themes/grub/Particle-circle-window.tar.xz" | sha256sum }}
 # {{ include ".assets/themes/icons/ColorFlow.tar.xz" | sha256sum }}
 # {{ include ".assets/themes/cursor/aosp-cursor.tar.xz" | sha256sum }}
 
 status_start
+summary_begin run_onchange_04
 
 ### cursor theme
 
@@ -19,8 +21,12 @@ echo "Installing cursor theme..."
 [[ -d /usr/share/icons/cursor-theme ]] && sudo rm -rf /usr/share/icons/cursor-theme
 sudo mkdir -p "/usr/share/icons/cursor-theme"
 
-sudo tar -xf "{{ .chezmoi.sourceDir }}/.assets/themes/cursor/aosp-cursor.tar.xz" -C "/usr/share/icons/cursor-theme"
-sudo chmod -R 755 /usr/share/icons/cursor-theme
+if sudo tar -xf "{{ .chezmoi.sourceDir }}/.assets/themes/cursor/aosp-cursor.tar.xz" -C "/usr/share/icons/cursor-theme" &&
+  sudo chmod -R 755 /usr/share/icons/cursor-theme; then
+  summary_step ok "cursor theme"
+else
+  summary_step fail "cursor theme"
+fi
 
 sudo mkdir -p /usr/share/icons/default
 sudo bash -c 'cat <<EOF > /usr/share/icons/default/index.theme
@@ -45,18 +51,26 @@ echo "Installing icons theme..."
 [[ -d /usr/share/icons/icons-theme ]] && sudo rm -rf /usr/share/icons/icons-theme
 sudo mkdir -p "/usr/share/icons/icons-theme"
 
-sudo tar -xf "{{ .chezmoi.sourceDir }}/.assets/themes/icons/ColorFlow.tar.xz" -C "/usr/share/icons/icons-theme"
+if sudo tar -xf "{{ .chezmoi.sourceDir }}/.assets/themes/icons/ColorFlow.tar.xz" -C "/usr/share/icons/icons-theme"; then
+  summary_step ok "icons theme"
+else
+  summary_step fail "icons theme"
+fi
 
 ### gtk themes
 
 status "Installing gtk theme settings"
 echo "Installing gtk themes..."
 
-gsettings set org.gnome.desktop.interface font-name 'Manrope ExtraLight Medium Regular 14'
-gsettings set org.gnome.desktop.interface icon-theme 'icons-theme'
-gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3-dark'
-gsettings set org.gnome.desktop.interface cursor-theme 'cursor-theme'
-gsettings set org.gnome.desktop.interface cursor-size 18
+if gsettings set org.gnome.desktop.interface font-name 'Manrope ExtraLight Medium Regular 14' &&
+  gsettings set org.gnome.desktop.interface icon-theme 'icons-theme' &&
+  gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3-dark' &&
+  gsettings set org.gnome.desktop.interface cursor-theme 'cursor-theme' &&
+  gsettings set org.gnome.desktop.interface cursor-size 18; then
+  summary_step ok "gtk theme settings"
+else
+  summary_step fail "gtk theme settings"
+fi
 
 ### grub theme
 
@@ -67,11 +81,12 @@ echo "Installing grub theme..."
 # /boot/grub.
 GRUB_DIR="/boot/grub"
 [[ -d /boot/grub2 ]] && GRUB_DIR="/boot/grub2"
+grub_theme_ok=true
 
 [[ -d "$GRUB_DIR/themes/grub-theme" ]] && sudo rm -rf "$GRUB_DIR/themes/grub-theme"
 sudo mkdir -p "$GRUB_DIR/themes/grub-theme"
 
-sudo tar --no-same-owner -xf "{{ .chezmoi.sourceDir }}/.assets/themes/grub/Particle-circle-window.tar.xz" -C "$GRUB_DIR/themes/grub-theme"
+sudo tar --no-same-owner -xf "{{ .chezmoi.sourceDir }}/.assets/themes/grub/Particle-circle-window.tar.xz" -C "$GRUB_DIR/themes/grub-theme" || grub_theme_ok=false
 
 # Set a variable in /etc/default/grub in place when the active line exists
 # (anchored to the start of the line, so commented-out defaults are never
@@ -88,10 +103,14 @@ set_grub_var() {
 
 sudo cp -an /etc/default/grub /etc/default/grub.bak
 
-set_grub_var GRUB_THEME "\"$GRUB_DIR/themes/grub-theme/theme.txt\""
-set_grub_var GRUB_TIMEOUT "1"
-set_grub_var GRUB_GFXMODE "\"1920x1080x32,auto\""
-
-update_grub
+if [[ $grub_theme_ok == true ]] &&
+  set_grub_var GRUB_THEME "\"$GRUB_DIR/themes/grub-theme/theme.txt\"" &&
+  set_grub_var GRUB_TIMEOUT "1" &&
+  set_grub_var GRUB_GFXMODE "\"1920x1080x32,auto\"" &&
+  update_grub; then
+  summary_step ok "grub theme"
+else
+  summary_step fail "grub theme"
+fi
 
 status_stop

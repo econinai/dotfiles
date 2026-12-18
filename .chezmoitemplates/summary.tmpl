@@ -1,0 +1,218 @@
+# Installation summary for `chezmoi apply`.
+#
+# shellcheck disable=SC2329  # helpers below are invoked via traps or from
+#                            # other scripts (pkg_install, run_99-summary)
+#
+# The run_* scripts execute as separate processes (all children of the
+# chezmoi process), so their results are aggregated on disk into one
+# session directory and printed as a tree once, at the end, by
+# run_99-summary:
+#
+#   ${XDG_STATE_HOME:-$HOME/.local/state}/chezmoi-summary/<session key>/
+#     order          script names in execution order
+#     <name>.steps   recorded items, one per line: "<ok|fail>\t<text>"
+#     <name>.status  overall status of the script: "ok" or "fail"
+#
+# The session key identifies the chezmoi process that spawned the run
+# scripts (PID plus start time from /proc, so a reused PID cannot mix
+# sessions); it is derived from $PPID, which every run script of one apply
+# shares. Session directories older than three days are garbage-collected
+# by summary_begin (leftovers of interrupted applies).
+#
+# A script counts as "ok" only when it exits 0 and none of its recorded
+# items failed. summary_begin installs an EXIT trap that records the status
+# and forces the exit code to 0, so a failing script does not abort chezmoi
+# before the summary is printed; run_99-summary exits non-zero when
+# anything failed, so `chezmoi apply` still reports the failure.
+
+# Base directory holding all summary session directories.
+summary_base_dir() {
+  local base="${XDG_STATE_HOME:-}"
+  [[ -n $base ]] || base="${HOME:-/tmp}/.local/state"
+  printf '%s/chezmoi-summary' "$base"
+}
+
+# Session key for the chezmoi process that spawned the current run script:
+# "<ppid>-<starttime>" when /proc is available, plain "<ppid>" otherwise.
+_summary_session_key() {
+  local key="${PPID:-$$}" starttime
+  if [[ -r /proc/$PPID/stat ]]; then
+    starttime=$(awk '{ sub(/^[0-9]+ \(.*\) /, ""); print $20 }' "/proc/$PPID/stat" 2>/dev/null)
+    [[ -n $starttime ]] && key="$PPID-$starttime"
+  fi
+  printf '%s' "$key"
+}
+
+# Remove session directories older than three days — leftovers of applies
+# interrupted before run_99-summary could print and delete them.
+_summary_gc() {
+  local base
+  base=$(summary_base_dir)
+  [[ -d $base ]] || return 0
+  find "$base" -mindepth 1 -maxdepth 1 -type d -mtime +2 -exec rm -rf {} + 2>/dev/null
+  return 0
+}
+
+# Start recording for the run script named $1: from now on summary_step
+# appends to the script's state file until the script exits. Chains the
+# EXIT trap that is already installed (e.g. the statusbar cleanup) so it
+# still runs. Returns 1 when the state directory cannot be created, in
+# which case recording stays disabled for this script.
+summary_begin() {
+  local name="${1:-}"
+  if [[ -z $name ]]; then
+    echo "summary_begin: missing script name" >&2
+    return 1
+  fi
+  local dir
+  dir="$(summary_base_dir)/$(_summary_session_key)"
+  if ! mkdir -p "$dir"; then
+    echo "summary_begin: cannot create $dir — summary disabled" >&2
+    return 1
+  fi
+  _summary_gc
+  SUMMARY_SESSION_DIR="$dir"
+  SUMMARY_SCRIPT="$name"
+  SUMMARY_STEPS_FILE="$dir/$name.steps"
+  : > "$SUMMARY_STEPS_FILE"
+  grep -qxF "$name" "$dir/order" 2>/dev/null || printf '%s\n' "$name" >> "$dir/order"
+  SUMMARY_PREV_EXIT_TRAP=$(trap -p EXIT)
+  trap '_summary_on_exit' EXIT
+}
+
+# Record one item for the current script: summary_step <ok|fail> <text>.
+# No-op when the summary is not active (summary_begin was not called), so
+# the helpers are safe in scripts that do not use them.
+summary_step() {
+  local status="${1:-}" text="${2:-}"
+  [[ -n ${SUMMARY_STEPS_FILE:-} ]] || return 0
+  case "$status" in
+    ok|fail) ;;
+    *)
+      echo "summary_step: invalid status '$status' (expected ok or fail)" >&2
+      return 1
+      ;;
+  esac
+  printf '%s\t%s\n' "$status" "$text" >> "$SUMMARY_STEPS_FILE"
+}
+
+# EXIT trap installed by summary_begin: record the script's overall status
+# (fail when the script exits non-zero or any recorded item failed), run the
+# trap that was chained before (e.g. the statusbar cleanup), then exit 0 so
+# that chezmoi keeps running the remaining scripts — run_99-summary reports
+# the failure at the end instead.
+_summary_on_exit() {
+  local rc=$?
+  local status="ok"
+  local dir="${SUMMARY_SESSION_DIR:-}"
+  if (( rc != 0 )); then
+    status="fail"
+  fi
+  if [[ -n $dir && -n ${SUMMARY_SCRIPT:-} ]]; then
+    local steps="${SUMMARY_STEPS_FILE:-/nonexistent}"
+    if [[ -f $steps ]] && grep -q '^fail' "$steps"; then
+      status="fail"
+    fi
+    printf '%s\n' "$status" > "$dir/$SUMMARY_SCRIPT.status"
+  fi
+  # Chain the EXIT trap installed before summary_begin (format:
+  # "trap -- 'cmd' EXIT"), unless it is our own trap.
+  local prev="${SUMMARY_PREV_EXIT_TRAP:-}"
+  if [[ -n $prev ]]; then
+    prev=${prev#trap -- }
+    prev=${prev% EXIT}
+    [[ $prev == \'* ]] && prev=${prev:1:-1}
+    if [[ -n $prev && $prev != *_summary_on_exit* ]]; then
+      eval "$prev"
+    fi
+  fi
+  exit 0
+}
+
+# Print one tree node: <prefix><[x]/[ ]> <text> | installed/not installed.
+# Successful nodes are green, failed ones red; colors are passed in so the
+# TTY check happens once, in summary_print.
+_summary_node() {
+  local status="$1" text="$2" prefix="$3" c_ok="$4" c_fail="$5" c_reset="$6"
+  local mark suffix color
+  if [[ $status == ok ]]; then
+    mark="[x]" suffix="installed" color="$c_ok"
+  else
+    mark="[ ]" suffix="not installed" color="$c_fail"
+  fi
+  printf '%s%s %s | %s\n' \
+    "$prefix" "$color$mark$c_reset" "$text" "$color$suffix$c_reset"
+}
+
+# Print the aggregated tree for the current session in the style of
+# `eza --tree`:
+#
+#   Installation summary:
+#   ├── run_once_00  [x] | installed
+#   │   ├── [x] reflector | installed
+#   │   └── [ ] yay | not installed
+#   └── run_onchange_03  [ ] | not installed
+#       ├── [x] neovim | installed
+#       └── [ ] foo | not installed
+#
+# Top-level nodes are the run scripts that executed (in execution order),
+# children are the individual packages/steps they recorded. Returns 1 when
+# any script or item failed, so callers can propagate the failure. The
+# session directory is removed after printing; when there is no session
+# (e.g. a no-op apply) nothing is printed and 0 is returned.
+summary_print() {
+  local base dir
+  base=$(summary_base_dir)
+  dir="$base/$(_summary_session_key)"
+  if [[ ! -d $dir ]]; then
+    return 0
+  fi
+
+  local c_ok="" c_fail="" c_reset=""
+  if [[ -t 1 ]]; then
+    c_ok=$'\e[32m' c_fail=$'\e[31m' c_reset=$'\e[0m'
+  fi
+
+  local -a scripts=()
+  local name
+  while IFS= read -r name; do
+    [[ -n $name ]] && scripts+=("$name")
+  done < <(awk '!seen[$0]++' "$dir/order" 2>/dev/null)
+
+  local total=${#scripts[@]}
+  (( total > 0 )) && echo "Installation summary:"
+
+  local failed=0
+  local i=0
+  for name in "${scripts[@]}"; do
+    i=$(( i + 1 ))
+    local status="fail"
+    [[ -f "$dir/$name.status" ]] && status=$(<"$dir/$name.status")
+    local branch="├── " indent="│   "
+    if (( i == total )); then
+      branch="└── " indent="    "
+    fi
+    _summary_node "$status" "$name" "$branch" "$c_ok" "$c_fail" "$c_reset"
+    [[ $status == fail ]] && failed=1
+
+    local -a steps=()
+    local line
+    if [[ -f "$dir/$name.steps" ]]; then
+      while IFS= read -r line; do
+        [[ -n $line ]] && steps+=("$line")
+      done < "$dir/$name.steps"
+    fi
+    local n=${#steps[@]} j=0
+    for line in "${steps[@]}"; do
+      j=$(( j + 1 ))
+      local st="${line%%$'\t'*}" text="${line#*$'\t'}"
+      branch="├── "
+      (( j == n )) && branch="└── "
+      _summary_node "$st" "$text" "$indent$branch" "$c_ok" "$c_fail" "$c_reset"
+      [[ $st == fail ]] && failed=1
+    done
+  done
+
+  rm -rf "$dir"
+  return "$failed"
+}

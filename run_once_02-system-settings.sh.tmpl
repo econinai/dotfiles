@@ -5,32 +5,38 @@
 {{ template "pkg_install.tmpl" . }}
 {{ template "service.tmpl" . }}
 {{ template "grub.tmpl" . }}
+{{ template "summary.tmpl" . }}
 
 status_start
+summary_begin run_once_02
 
 ### udev
 
 status "Adding udev rules"
 echo "Adding udev rules..."
 
-sudo bash -c 'cat <<EOF > /etc/udev/rules.d/99-usb-sync.rules
+if sudo bash -c 'cat <<EOF > /etc/udev/rules.d/99-usb-sync.rules
 SUBSYSTEMS=="usb", SUBSYSTEM=="block", ENV{ID_FS_USAGE}=="filesystem", ENV{UDISKS_MOUNT_OPTIONS_DEFAULTS}+="sync,dirsync", ENV{UDISKS_MOUNT_OPTIONS_ALLOW}+="sync,dirsync"
-EOF'
-
+EOF' &&
 sudo bash -c 'cat <<EOF > /etc/udev/rules.d/99-usb-autosuspend.rules
 SUBSYSTEM=="input", GROUP="input", MODE="0660"
 ACTION=="add", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="on"
-EOF'
-
+EOF' &&
 sudo bash -c 'cat <<EOF > /etc/udev/rules.d/99-kbd-leds.rules
 SUBSYSTEM=="leds", KERNEL=="*kbd_backlight", ACTION=="add", RUN+="/bin/chmod -R a+w /sys%p"
-EOF'
+EOF'; then
+  summary_step ok "udev rules"
+else
+  summary_step fail "udev rules"
+fi
 
-sudo bash -c 'cat <<EOF > /etc/sysctl.d/99-ttl.conf
+if sudo bash -c 'cat <<EOF > /etc/sysctl.d/99-ttl.conf
 net.ipv4.ip_default_ttl=65
-EOF'
-
-sudo sysctl --system
+EOF' && sudo sysctl --system; then
+  summary_step ok "sysctl settings"
+else
+  summary_step fail "sysctl settings"
+fi
 
 ### swap file
 
@@ -39,6 +45,7 @@ echo "Checking swap file..."
 
 SWAP_PATH="/swapfile"
 SWAP_MAX_MB=16384
+swap_ok=false
 
 # Default swap size: RAM size, never more than 16 GB.
 RAM_MB=$(awk '/^MemTotal:/ {printf "%d", $2 / 1024}' /proc/meminfo)
@@ -48,11 +55,12 @@ SWAP_SIZE_MB=$RAM_MB
 if awk -v p="$SWAP_PATH" '$1 == p {found=1} END {exit !found}' /proc/swaps; then
   status "Swap file already active"
   echo "Swap file already active, skipping."
+  swap_ok=true
 elif [ -f "$SWAP_PATH" ] && [ "$(sudo blkid -p -o value -s TYPE "$SWAP_PATH" 2>/dev/null)" = "swap" ]; then
   # Valid but inactive swap file — keep it, just enable it.
   status "Enabling existing swap file"
   echo "Enabling existing swap file..."
-  sudo swapon "$SWAP_PATH"
+  sudo swapon "$SWAP_PATH" && swap_ok=true
 else
   [ -f "$SWAP_PATH" ] && sudo rm -f "$SWAP_PATH"
   AVAIL_MB=$(df -B1 --output=avail / | tail -n 1 | tr -dc '0-9')
@@ -86,10 +94,14 @@ else
         sudo dd if=/dev/zero of="$SWAP_PATH" bs=1M count="$SWAP_SIZE_MB" status=progress
         ;;
     esac
-    sudo chmod 600 "$SWAP_PATH"
-    sudo mkswap "$SWAP_PATH"
-    sudo swapon "$SWAP_PATH"
+    sudo chmod 600 "$SWAP_PATH" && sudo mkswap "$SWAP_PATH" && sudo swapon "$SWAP_PATH" && swap_ok=true
   fi
+fi
+
+if [[ $swap_ok == true ]]; then
+  summary_step ok "swap file"
+else
+  summary_step fail "swap file"
 fi
 
 if [ -f "$SWAP_PATH" ] && ! grep -qs "^${SWAP_PATH}[[:space:]]" /etc/fstab; then
@@ -105,15 +117,22 @@ if ! cmp -s "{{ .chezmoi.sourceDir }}/.assets/logind.conf" /etc/systemd/logind.c
   fi
   sudo cp "{{ .chezmoi.sourceDir }}/.assets/logind.conf" "/etc/systemd/logind.conf"
 fi
-sudo cp "{{ .chezmoi.sourceDir }}/.assets/check-lid.service" "/etc/systemd/system/check-lid.service"
-sudo cp "{{ .chezmoi.sourceDir }}/.assets/check_lid_after_wakeup.sh" "/usr/local/bin/check_lid_after_wakeup.sh"
-sudo chmod +x /usr/local/bin/check_lid_after_wakeup.sh
-manage_service "" "daemon-reload"
-manage_service "check-lid" "enable-now"
+if sudo cp "{{ .chezmoi.sourceDir }}/.assets/check-lid.service" "/etc/systemd/system/check-lid.service" &&
+  sudo cp "{{ .chezmoi.sourceDir }}/.assets/check_lid_after_wakeup.sh" "/usr/local/bin/check_lid_after_wakeup.sh" &&
+  sudo chmod +x /usr/local/bin/check_lid_after_wakeup.sh &&
+  manage_service "" "daemon-reload" &&
+  manage_service "check-lid" "enable-now"; then
+  summary_step ok "check-lid service"
+else
+  summary_step fail "check-lid service"
+fi
 
 ### grub settings
 status "Adding grub params to increase energy efficiency"
-grub_add_params "splash pcie_aspm=force pcie_aspm.policy=powersupersave nvme_core.default_ps_max_latency_us=5500"
-update_grub
+if grub_add_params "splash pcie_aspm=force pcie_aspm.policy=powersupersave nvme_core.default_ps_max_latency_us=5500" && update_grub; then
+  summary_step ok "grub params"
+else
+  summary_step fail "grub params"
+fi
 
 status_stop

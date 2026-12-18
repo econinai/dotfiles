@@ -35,7 +35,7 @@ prefixes**:
 | Path | Purpose |
 |------|---------|
 | `.chezmoiignore` | Lists repository-only files that must not be applied to the home directory (`AGENTS.md`, `TODO.md`, `SKILLS`, `tests`, `log.txt`). Keep it up to date when adding new repo-only files. |
-| `.chezmoitemplates/` | Reusable Go template mixins included in scripts via `{{ template "..." . }}`: `statusbar.tmpl` (status line at the bottom of the terminal), `sudo.tmpl` (sudo check and keep-alive), `pkg_install.tmpl` (package installation functions), `service.tmpl` (the `manage_service` function), `grub.tmpl` (`grub_add_params`, `update_grub`). |
+| `.chezmoitemplates/` | Reusable Go template mixins included in scripts via `{{ template "..." . }}`: `statusbar.tmpl` (status line at the bottom of the terminal), `sudo.tmpl` (sudo check and keep-alive), `pkg_install.tmpl` (package installation functions), `service.tmpl` (the `manage_service` function), `grub.tmpl` (`grub_add_params`, `update_grub`), `summary.tmpl` (installation summary aggregation and tree printing, see below). |
 | `.assets/` | Resources copied into the system by the scripts: `packages.json`, themes (cursor/icons/GRUB as tar.xz), configs for `auto-cpufreq`, `tlp`, `logind.conf`, `check-lid.service` + `check_lid_after_wakeup.sh`, `greetdconfig.toml`. |
 | `SKILLS/` | Reusable agent skills for Bash scripting and testing (each subdir has a `SKILL.md`): `bash-defensive-patterns`, `bash-linux`, `bash-pro`, `bash-scripting`, `bats-testing-patterns`. Consult the relevant skill when writing or reviewing shell scripts and tests in this repo. |
 | `dot_config/hypr/hyprland.lua` | Hyprland configuration (written in Lua). |
@@ -45,7 +45,7 @@ prefixes**:
 | `dot_local/` | Per-user files under `~/.local/`: `bin/flatpak-grant-access` (grants Flatpak filesystem access to selected paths) and `share/kio/servicemenus/grant-flatpak-access.desktop.tmpl` (the Dolphin context-menu entry that calls it). |
 | `dot_git-prompt.sh` | Git prompt for bash. |
 | `run_once_NN-*.sh.tmpl`, `run_onchange_NN-*.sh.tmpl` | System scripts (see below). |
-| `tests/` | Repo-only test suites (never applied to `$HOME`). `tests/pkg-install/run-tests.sh` exercises all `pkg_install` manager branches with stubbed package-manager commands — run it after changing `.chezmoitemplates/pkg_install.tmpl`. |
+| `tests/` | Repo-only test suites (never applied to `$HOME`). `tests/pkg-install/run-tests.sh` exercises all `pkg_install` manager branches with stubbed package-manager commands, plus the summary helpers — run it after changing `.chezmoitemplates/pkg_install.tmpl` or `.chezmoitemplates/summary.tmpl`. |
 
 ## Apply scripts (numbered order)
 
@@ -77,6 +77,10 @@ prefixes**:
 5. **`run_onchange_04-themes-install.sh.tmpl`** (on change) — installs
    cursor/icon/GRUB themes from `.assets/themes/`, applies GTK themes via
    `gsettings`.
+6. **`run_99-summary.sh.tmpl`** (every run, always last) — prints the
+   aggregated installation summary tree (see below) and exits non-zero
+   when any script or package failed. It must stay the highest-numbered
+   `run_*` script so that it always prints last.
 
 ### Important mechanism: sha256 comments in `run_onchange_*`
 
@@ -89,6 +93,50 @@ Scripts 03 and 04 contain commented lines like:
 They exist so that `chezmoi` re-runs the script when the included assets
 change (packages.json, themes). During `chezmoi apply`, chezmoi regenerates
 these hashes itself. **Do not remove them** and do not write hashes by hand.
+
+## Installation summary (`summary.tmpl` + `run_99-summary`)
+
+Every `run_*` script records what it did, and `run_99-summary` prints the
+aggregated result once at the end as an `eza --tree`-style tree:
+
+```
+Installation summary:
+├── run_once_00  [x] | installed
+│   ├── [x] reflector | installed
+│   └── [ ] yay | not installed
+└── run_onchange_03  [x] | installed
+    ├── [x] neovim | installed
+    └── [ ] foobar | not installed
+```
+
+Top-level nodes are the run scripts that executed (in execution order) with
+their overall status; children are the individual packages/steps. Successful
+items are green `[x]` with a `| installed` suffix, failed ones red `[ ]` with
+a `| not installed` suffix (colors only on a TTY).
+
+Mechanism — the run scripts are separate processes, so results are
+aggregated on disk:
+
+- State lives in `${XDG_STATE_HOME:-$HOME/.local/state}/chezmoi-summary/`
+  with one directory per chezmoi invocation, keyed by the parent PID plus
+  start time (all run scripts of one apply share it): an `order` file
+  (script names, in execution order), `<name>.steps` (`<ok|fail>\t<text>`
+  lines) and `<name>.status` (`ok`/`fail`) per script.
+- `summary_begin <name>` starts recording and installs an EXIT trap;
+  `summary_step <ok|fail> <text>` records an item; `summary_print` renders
+  the tree, deletes the session directory and returns 1 on any failure.
+- A script's overall status is `fail` when it exits non-zero **or** any of
+  its recorded items failed. The EXIT trap forces the exit code to 0 so a
+  failing script does not abort chezmoi before the summary is printed;
+  `run_99-summary` propagates the failure as its own exit code, so
+  `chezmoi apply` still reports failure. The trap also chains the EXIT trap
+  installed before it (the statusbar cleanup from `status_start`).
+- `pkg_install`/`pkg_install_json` record every package they process (and
+  failed post_install hooks) automatically via `summary_record`; run
+  scripts record their non-package steps with explicit `summary_step`
+  calls. Session directories older than three days are garbage-collected.
+- New run scripts should include `summary.tmpl`, call `summary_begin` after
+  `status_start`, and record their steps; keep `run_99-summary` last.
 
 ## `.assets/packages.json`
 
@@ -149,6 +197,11 @@ object with the following fields:
   the name argument.
 - **`status "<text>"`**, `status_start`, `status_stop` — a status line in the
   last row of the terminal.
+- **`summary_begin <name>`**, **`summary_step <ok|fail> <text>`**,
+  **`summary_print`** (`summary.tmpl`) — aggregate per-run installation
+  results into a state file and print them as a tree once at the end
+  (see "Installation summary" above); `summary_record` in `pkg_install.tmpl`
+  is the guarded wrapper `pkg_install` uses to record package results.
 - **`grub_add_params "<params>"`**, `update_grub` — idempotently adds
   parameters to `GRUB_CMDLINE_LINUX_DEFAULT` and regenerates the config.
 - `sudo.tmpl` — exits with an error when run as root (`EUID == 0`), asks for
@@ -162,7 +215,9 @@ object with the following fields:
 - `.tmpl` scripts must not be executed directly — they are templates. For
   debugging, use `chezmoi execute-template <script.tmpl>`.
 - Add new system scripts with `run_once_NN-*` / `run_onchange_NN-*`
-  numbering (NN is a two-digit order number).
+  numbering (NN is a two-digit order number). New `run_*` scripts should
+  include `summary.tmpl` and call `summary_begin`; `run_99-summary` must
+  stay the last `run_*` script.
 - Add new packages to `.assets/packages.json` rather than as separate
   scripts.
 - Maintain cross-distro compatibility: new scripts must account for different
@@ -180,9 +235,10 @@ object with the following fields:
   scripts, `bats-testing-patterns` for tests) before making changes.
 - After every edit to a `.sh` or `.sh.tmpl` file, run `shellcheck`
   and fix all warnings.
-- After every edit to `.chezmoitemplates/pkg_install.tmpl`, run
+- After every edit to `.chezmoitemplates/pkg_install.tmpl` or
+  `.chezmoitemplates/summary.tmpl`, run
   `tests/pkg-install/run-tests.sh` (stubbed package-manager tests for all
-  manager branches).
+  manager branches, plus the summary helpers).
 - If tests are available (`bats tests/` or `./scripts/test-in-vm.sh`),
   run them before finishing the task.
 - Always track progress in the `TODO.md` file. After a context compaction,

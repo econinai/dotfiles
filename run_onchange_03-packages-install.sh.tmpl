@@ -4,10 +4,12 @@
 {{ template "sudo.tmpl" . }}
 {{ template "service.tmpl" . }}
 {{ template "pkg_install.tmpl" . }}
+{{ template "summary.tmpl" . }}
 
 # {{ include ".assets/packages.json" | sha256sum }}
 
 status_start
+summary_begin run_onchange_03
 status "Installing packages from packages.json"
 
 export CHEZMOI_SOURCE_DIR="{{ .chezmoi.sourceDir }}"
