@@ -23,8 +23,10 @@ done
 systemd-run --user --scope -p MemoryMax=20G -p MemorySwapMax=0 llama-server \
     -m models/Qwen4-35B-A3B-QUASAR-Q4_K_M-00001-of-00002.gguf \
     --mmproj models/Qwen4-35B-A3B-mmproj-Q8_0.gguf \
+    --no-mmproj-offload \
     --host 0.0.0.0 --port 8080 \
     -c 262144 \
+    -n 16384 \
     -ngl 99 \
     -ot "blk\.([3-9]|[1-3][0-9])\.ffn_.*_exps\.=CPU" \
     -fa on \
@@ -34,5 +36,11 @@ systemd-run --user --scope -p MemoryMax=20G -p MemorySwapMax=0 llama-server \
     -t 6 \
     --no-context-shift \
     --no-reasoning-preserve \
-    --no-mmproj-offload \
+    --temp 0.6 \
+    --top-p 0.95 \
+    --min-p 0.05 \
+    --dry-multiplier 0.8 \
+    --dry-base 1.75 \
+    --dry-allowed-length 2 \
+    --dry-penalty-last-n 4096 \
     -np 1
